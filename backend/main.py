@@ -4,12 +4,14 @@ import time
 import traceback
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from app.api.routes import inicio, administrativo, financeiro, estoque, estatisticas, ml, vendas
 from utils import mongo_logger
+from utils.erros import traduzir_erro
 
 TRACEBACK_MAX_CHARS = 4000
 
@@ -33,6 +35,66 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# Mensagens dos campos inválidos (validação do FastAPI/Pydantic) em português.
+_MSG_VALIDACAO = {
+    "missing": "é obrigatório",
+    "greater_than": "deve ser maior que {gt}",
+    "greater_than_equal": "deve ser maior ou igual a {ge}",
+    "less_than": "deve ser menor que {lt}",
+    "less_than_equal": "deve ser menor ou igual a {le}",
+    "too_short": "precisa de pelo menos {min_length} item(ns)",
+    "too_long": "aceita no máximo {max_length} item(ns)",
+    "string_too_short": "precisa de pelo menos {min_length} caractere(s)",
+    "string_too_long": "aceita no máximo {max_length} caracteres",
+    "enum": "deve ser um destes: {expected}",
+    "int_parsing": "deve ser um número inteiro",
+    "int_type": "deve ser um número inteiro",
+    "int_from_float": "deve ser um número inteiro",
+    "float_parsing": "deve ser um número",
+    "float_type": "deve ser um número",
+    "bool_parsing": "deve ser sim ou não",
+    "date_from_datetime_parsing": "deve ser uma data válida (AAAA-MM-DD)",
+    "date_parsing": "deve ser uma data válida (AAAA-MM-DD)",
+    "datetime_parsing": "deve ser uma data e hora válidas",
+    "datetime_from_date_parsing": "deve ser uma data e hora válidas",
+    "json_invalid": "não é um JSON válido",
+}
+
+
+def _campo(loc) -> str:
+    partes = [str(p) for p in loc if p not in ("body", "query", "path")]
+    nomes = []
+    for p in partes:
+        if p.isdigit():
+            nomes.append(f"(item {int(p) + 1})")
+        else:
+            nomes.append(p.replace("fk_", "").replace("_", " "))
+    return " ".join(nomes) or "requisição"
+
+
+@app.exception_handler(RequestValidationError)
+async def validacao_handler(request: Request, exc: RequestValidationError):
+    problemas = []
+    for err in exc.errors():
+        modelo = _MSG_VALIDACAO.get(err.get("type"))
+        ctx = {k: (int(v) if isinstance(v, float) and v.is_integer() else v) for k, v in (err.get("ctx") or {}).items()}
+        try:
+            msg = (modelo.format(**ctx) if modelo else err.get("msg")).replace(" or ", " ou ")
+        except (KeyError, IndexError):
+            msg = err.get("msg")
+        problemas.append(f"{_campo(err.get('loc', []))}: {msg}")
+    return JSONResponse(status_code=422, content={
+        "detail": "Revise os campos: " + "; ".join(problemas) + ".",
+        "campos": problemas,
+    })
+
+
+@app.exception_handler(Exception)
+async def erro_geral_handler(request: Request, exc: Exception):
+    erro = traduzir_erro(exc)
+    return JSONResponse(status_code=erro.status_code, content={"detail": erro.detail})
 
 
 @app.middleware("http")

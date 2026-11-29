@@ -2,10 +2,12 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.analytics import vendas as analytics
+from utils.cubos import atualizar_cubos
+from utils.erros import traduzir_erro
 
 router = APIRouter(prefix="/api/vendas", tags=["Vendas"])
 
@@ -53,7 +55,7 @@ def opcoes_clientes(search: str = "", limit: int = Query(30, ge=1, le=100)):
     try:
         return analytics.opcoes_clientes(search.strip(), limit)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/opcoes/produtos")
@@ -61,7 +63,7 @@ def opcoes_produtos(search: str = "", limit: int = Query(30, ge=1, le=100)):
     try:
         return analytics.opcoes_produtos(search.strip(), limit)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 # ─────────────────────────────────────────────
@@ -74,7 +76,7 @@ def listar_pedidos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, 
     try:
         return analytics.listar_pedidos(page, page_size, status.value if status else None)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/pedidos/{numero}")
@@ -83,20 +85,24 @@ def buscar_pedido(numero: int):
 
 
 @router.post("/pedidos", status_code=201)
-def criar_pedido(body: PedidoBody):
+def criar_pedido(body: PedidoBody, tarefas: BackgroundTasks):
     try:
-        return analytics.criar_pedido(body)
+        resultado = analytics.criar_pedido(body)
+        tarefas.add_task(atualizar_cubos)  # a venda já aparece no Power BI no próximo refresh dele
+        return resultado
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.put("/pedidos/{numero}/status")
-def atualizar_status(numero: int, body: StatusBody):
+def atualizar_status(numero: int, body: StatusBody, tarefas: BackgroundTasks):
     try:
-        return analytics.atualizar_status(numero, body.status_pedido.value)
+        resultado = analytics.atualizar_status(numero, body.status_pedido.value)
+        tarefas.add_task(atualizar_cubos)
+        return resultado
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)

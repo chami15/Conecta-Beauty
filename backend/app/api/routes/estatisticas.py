@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query
 from app.api.analytics import estatisticas as analytics
+from utils.erros import traduzir_erro
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics Estatísticos"])
 
@@ -12,7 +13,7 @@ def tendencia_faturamento(ano: int | None = Query(None), mes: int | None = Query
     try:
         return analytics.get_tendencia(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/inicio/distribuicao-vendas")
@@ -21,7 +22,7 @@ def distribuicao_vendas(ano: int | None = Query(None), mes: int | None = Query(N
     try:
         return analytics.get_distribuicao_vendas(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 # ─── Financeiro ───────────────────────────────
@@ -32,7 +33,7 @@ def anova_trimestres(ano: int | None = Query(None), mes: int | None = Query(None
     try:
         return analytics.get_anova_trimestres(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/financeiro/intervalo-confianca")
@@ -41,7 +42,7 @@ def intervalo_confianca(ano: int | None = Query(None), mes: int | None = Query(N
     try:
         return analytics.get_intervalo_confianca(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 # ─── Administrativo ───────────────────────────
@@ -52,7 +53,7 @@ def anova_canais(ano: int | None = Query(None), mes: int | None = Query(None, ge
     try:
         return analytics.get_anova_canais(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 # ─── Estoque ──────────────────────────────────
@@ -63,7 +64,7 @@ def correlacao_estoque_vendas(ano: int | None = Query(None), mes: int | None = Q
     try:
         return analytics.get_correlacao_estoque_vendas(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/estoque/descritivas")
@@ -72,4 +73,4 @@ def descritivas_produtos(ano: int | None = Query(None), mes: int | None = Query(
     try:
         return analytics.get_descritivas_produtos(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)

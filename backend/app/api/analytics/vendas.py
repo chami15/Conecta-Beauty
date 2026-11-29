@@ -17,10 +17,8 @@ from psycopg2 import errors
 from utils.db import Database
 from utils.query_executor import executar_query
 from utils.sql_manager import sql_manager
+from utils.tempo import params_tempo
 
-MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto",
-         "Setembro", "Outubro", "Novembro", "Dezembro"]
-DIAS_SEMANA = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"]
 
 # Próximos status possíveis a partir de cada status (Cancelado e Entregue são finais).
 TRANSICOES = {
@@ -100,8 +98,7 @@ def buscar_pedido(numero: int) -> dict:
 # ---------------------------------------------------------------- gravação
 def _id_tempo(db, quando: datetime) -> int:
     d = quando.date()
-    db.execute(_q("inserir_tempo"), (d, d.day, d.month, MESES[d.month - 1], (d.month - 1) // 3 + 1,
-                                      d.year, DIAS_SEMANA[d.weekday()]))
+    db.execute(_q("inserir_tempo"), params_tempo(d))
     db.execute(_q("id_tempo"), (d,))
     return db.fetchone()[0]
 

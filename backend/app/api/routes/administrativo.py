@@ -1,8 +1,9 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.api.analytics import administrativo as analytics
 from utils.db import Database
+from utils.erros import traduzir_erro
 
 router = APIRouter(prefix="/api/admin", tags=["Administrativo"])
 
@@ -12,7 +13,7 @@ router = APIRouter(prefix="/api/admin", tags=["Administrativo"])
 # ─────────────────────────────────────────────
 
 class ClienteBody(BaseModel):
-    nome: str
+    nome: str = Field(min_length=2, max_length=200)
     sexo: Optional[str] = None
     documento: Optional[str] = None
     fk_localizacao: Optional[int] = None
@@ -21,22 +22,22 @@ class ClienteBody(BaseModel):
 
 
 class ProdutoBody(BaseModel):
-    nome_produto: str
+    nome_produto: str = Field(min_length=2, max_length=200)
     descricao: Optional[str] = None
     id_categoria: Optional[int] = None
     id_fornecedor: Optional[int] = None
-    custo_unitario: float
-    peso_kg: Optional[float] = None
+    custo_unitario: float = Field(ge=0)
+    peso_kg: Optional[float] = Field(None, ge=0)
     altura_cm: Optional[float] = None
     largura_cm: Optional[float] = None
     profundidade_cm: Optional[float] = None
-    estoque_min: int = 0
-    estoque_max: Optional[int] = None
+    estoque_min: int = Field(0, ge=0)
+    estoque_max: Optional[int] = Field(None, ge=0)
     ativo: bool = True
 
 
 class FornecedorBody(BaseModel):
-    nome_fornecedor: str
+    nome_fornecedor: str = Field(min_length=2, max_length=200)
     cnpj: Optional[str] = None
     telefone: Optional[str] = None
     id_localizacao: Optional[int] = None
@@ -44,7 +45,7 @@ class FornecedorBody(BaseModel):
 
 
 class CanalVendaBody(BaseModel):
-    canal_venda: str
+    canal_venda: str = Field(min_length=2, max_length=200)
     tipo_canal: str
     ativo: bool = True
 
@@ -58,7 +59,7 @@ def kpis(ano: int | None = Query(None), mes: int | None = Query(None, ge=1, le=1
     try:
         return analytics.get_kpis(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/canais-por-venda")
@@ -66,7 +67,7 @@ def canais_por_venda(ano: int | None = Query(None), mes: int | None = Query(None
     try:
         return analytics.get_canais_por_venda(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/clientes-por-regiao")
@@ -74,7 +75,7 @@ def clientes_por_regiao(ano: int | None = Query(None), mes: int | None = Query(N
     try:
         return analytics.get_clientes_por_regiao(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/localizacoes")
@@ -108,7 +109,7 @@ def listar_localizacoes(search: str | None = Query(None), limit: int = Query(50,
             for row in rows
         ]
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/categorias")
@@ -140,7 +141,7 @@ def listar_categorias(search: str | None = Query(None), limit: int = Query(50, g
             for row in rows
         ]
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.post("/atualizar-cubos")
@@ -160,7 +161,7 @@ def atualizar_cubos_olap():
             ],
         }
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 # ─────────────────────────────────────────────
@@ -172,7 +173,7 @@ def listar_clientes(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1,
     try:
         return analytics.listar_clientes(page, page_size)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/clientes/{id}")
@@ -185,7 +186,7 @@ def criar_cliente(body: ClienteBody):
     try:
         return analytics.criar_cliente(body)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.put("/clientes/{id}")
@@ -207,7 +208,7 @@ def listar_produtos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1,
     try:
         return analytics.listar_produtos(page, page_size)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/produtos/{id}")
@@ -220,7 +221,7 @@ def criar_produto(body: ProdutoBody):
     try:
         return analytics.criar_produto(body)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.put("/produtos/{id}")
@@ -242,7 +243,7 @@ def listar_fornecedores(page: int = Query(1, ge=1), page_size: int = Query(20, g
     try:
         return analytics.listar_fornecedores(page, page_size)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/fornecedores/{id}")
@@ -255,7 +256,7 @@ def criar_fornecedor(body: FornecedorBody):
     try:
         return analytics.criar_fornecedor(body)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.put("/fornecedores/{id}")
@@ -277,7 +278,7 @@ def listar_canais():
     try:
         return analytics.listar_canais()
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/canais/{id}")
@@ -290,7 +291,7 @@ def criar_canal(body: CanalVendaBody):
     try:
         return analytics.criar_canal(body)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.put("/canais/{id}")

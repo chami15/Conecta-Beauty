@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { I } from "../components/icons";
 import {
-  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, Pagination, useApi, fmt,
+  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, ErrorCard, Pagination, useApi, fmt, parseNum,
 } from "../components/ui";
 import { api } from "../api";
 import "../css/Vendas.css";
@@ -20,7 +20,7 @@ const vendaVazia = () => ({
   valor_frete: "", data_hora_pedido: "", itens: [itemVazio()],
 });
 const num = (v) => {
-  const n = parseFloat(String(v ?? "").replace(",", "."));
+  const n = parseNum(v);
   return Number.isFinite(n) ? n : 0;
 };
 const dataHora = (s) => (s ? new Date(s).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
@@ -75,12 +75,12 @@ export default function Vendas() {
       if (detalhe?.numero_pedido === numero) setDetalhe(atualizado);
       recarregar();
     } catch (e) {
-      setAviso({ tom: "neg", texto: e.message });
+      setAviso({ tom: "neg", erro: e });
     }
   };
 
   const abrirDetalhe = async (numero) => {
-    try { setDetalhe(await api.vendas.pedido(numero)); } catch (e) { setAviso({ tom: "neg", texto: e.message }); }
+    try { setDetalhe(await api.vendas.pedido(numero)); } catch (e) { setAviso({ tom: "neg", erro: e }); }
   };
 
   return (
@@ -96,7 +96,8 @@ export default function Vendas() {
           </button>
         </div>
 
-        {aviso && (
+        {aviso?.erro && <ErrorCard erro={aviso.erro} onClose={() => setAviso(null)} />}
+        {aviso && !aviso.erro && (
           <div className={"aviso-op " + aviso.tom} role="status">
             {aviso.tom === "pos" ? <I.check size={14} /> : <I.alert size={14} />}
             <span>{aviso.texto}</span>
@@ -128,7 +129,7 @@ export default function Vendas() {
               </button>
             ))}
           </div>
-          {pedidos.loading && !pedidos.data ? <LoadingState /> : pedidos.error ? <ErrorState msg={pedidos.error} /> : (
+          {pedidos.loading && !pedidos.data ? <LoadingState /> : pedidos.error ? <ErrorState msg={pedidos.error} onRetry={pedidos.reload} /> : (
             <>
               <div className="scroll-x">
                 <table className="table" data-testid="tabela-pedidos">
@@ -281,6 +282,7 @@ function NovaVenda({ onClose, onCriada }) {
     if (!venda.fk_cliente) return "Escolha o cliente.";
     if (!venda.fk_canal_venda) return "Escolha o canal de venda.";
     if (!venda.fk_forma_pagamento) return "Escolha a forma de pagamento.";
+    if (String(venda.valor_frete).trim() && Number.isNaN(parseNum(venda.valor_frete))) return "Frete inválido: use só números (ex.: 25,90).";
     if (num(venda.valor_frete) < 0) return "O frete não pode ser negativo.";
     const vistos = new Set();
     for (const [n, i] of venda.itens.entries()) {
@@ -290,6 +292,7 @@ function NovaVenda({ onClose, onCriada }) {
       vistos.add(String(i.fk_produto));
       const q = num(i.quantidade);
       if (!Number.isInteger(q) || q <= 0) return `${rotulo}: a quantidade precisa ser um número inteiro maior que zero.`;
+      if (Number.isNaN(parseNum(i.valor_unitario))) return `${rotulo}: preço inválido, use só números (ex.: 129,90).`;
       if (num(i.valor_unitario) <= 0) return `${rotulo}: o preço precisa ser maior que zero.`;
       const p = produtos.porId(i.fk_produto);
       if (p && q > p.saldo_atual) return `${rotulo}: só há ${p.saldo_atual} em estoque de ${p.nome_produto.trim()}.`;
@@ -316,7 +319,7 @@ function NovaVenda({ onClose, onCriada }) {
       });
       onCriada(r);
     } catch (e) {
-      setErro(e.message);
+      setErro(e);
     } finally {
       setSalvando(false);
     }
@@ -338,7 +341,7 @@ function NovaVenda({ onClose, onCriada }) {
         </>
       }
     >
-      {erro && <div className="aviso-op neg" data-testid="erro-venda" style={{ marginBottom: 16 }}><I.alert size={14} /><span>{erro}</span></div>}
+      {erro && <div data-testid="erro-venda"><ErrorCard erro={erro} onClose={() => setErro(null)} /></div>}
 
       <Field label="Cliente">
         <SearchSelect

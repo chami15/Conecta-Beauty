@@ -75,6 +75,7 @@ SELECT COUNT(*) AS total FROM financeiro.fato_transacao_financeira;
 --QUERY: listar_a_receber
 SELECT tf.id_transacao, 
        tf.numero_transacao, 
+       tf.tipo_transacao,
        tf.valor_total_transacao,
        tf.status_transacao, 
        tf.historico, 
@@ -97,6 +98,7 @@ WHERE tipo_transacao = 'Credito' AND status_transacao IN ('Prevista', 'Confirmad
 --QUERY: listar_a_pagar
 SELECT tf.id_transacao, 
        tf.numero_transacao, 
+       tf.tipo_transacao,
        tf.valor_total_transacao,
        tf.status_transacao, 
        tf.historico, 
@@ -185,3 +187,87 @@ RETURNING id_forma_pagamento;
 
 --QUERY: deletar_forma_pagamento
 DELETE FROM financeiro.dim_forma_pagamento WHERE id_forma_pagamento = %s RETURNING id_forma_pagamento;
+
+-- ===================== CONTAS (painel operacional: receber e pagar) =====================
+-- Conta em aberto = transação Prevista ou Confirmada. O vencimento é a data em fk_data_pagamento.
+-- O custo das vendas ("CMV pedido #N") é lançamento contábil, não conta a pagar: fica de fora.
+
+--QUERY: contas_resumo
+SELECT tf.tipo_transacao,
+       COUNT(*) FILTER (WHERE t.data < CURRENT_DATE)                                  AS vencidas_qtd,
+       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE t.data < CURRENT_DATE), 0) AS vencidas_valor,
+       COUNT(*) FILTER (WHERE t.data = CURRENT_DATE)                                  AS hoje_qtd,
+       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE t.data = CURRENT_DATE), 0) AS hoje_valor,
+       COUNT(*) FILTER (WHERE t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7)   AS semana_qtd,
+       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7), 0) AS semana_valor,
+       COUNT(*)                                                                       AS abertas_qtd,
+       COALESCE(SUM(tf.valor_total_transacao), 0)                                     AS abertas_valor
+FROM financeiro.fato_transacao_financeira tf
+LEFT JOIN geral.dim_tempo t ON t.id_tempo = tf.fk_data_pagamento
+WHERE tf.status_transacao IN ('Prevista', 'Confirmada')
+  AND COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
+GROUP BY tf.tipo_transacao;
+
+--QUERY: listar_contas
+-- params: tipo, situacao x6, limit, offset
+SELECT tf.id_transacao,
+       tf.numero_transacao,
+       tf.tipo_transacao,
+       tf.valor_total_transacao,
+       tf.status_transacao,
+       tf.historico,
+       tf.data_hora_lancamento,
+       tf.fk_forma_pagamento,
+       fp.forma_pagamento,
+       t.data AS data_pagamento,
+       (CURRENT_DATE - t.data) AS dias_atraso
+FROM financeiro.fato_transacao_financeira tf
+LEFT JOIN financeiro.dim_forma_pagamento fp ON fp.id_forma_pagamento = tf.fk_forma_pagamento
+LEFT JOIN geral.dim_tempo t ON t.id_tempo = tf.fk_data_pagamento
+WHERE tf.tipo_transacao = %s
+  AND tf.status_transacao IN ('Prevista', 'Confirmada')
+  AND COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
+  AND (%s = 'abertas'
+       OR (%s = 'vencidas' AND t.data < CURRENT_DATE)
+       OR (%s = 'hoje'     AND t.data = CURRENT_DATE)
+       OR (%s = 'semana'   AND t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7))
+ORDER BY CASE WHEN %s = 'vencidas' THEN t.data END DESC NULLS LAST,
+         t.data ASC NULLS LAST, tf.id_transacao DESC
+LIMIT %s OFFSET %s;
+
+--QUERY: total_contas
+SELECT COUNT(*) AS total, COALESCE(SUM(tf.valor_total_transacao), 0) AS valor
+FROM financeiro.fato_transacao_financeira tf
+LEFT JOIN geral.dim_tempo t ON t.id_tempo = tf.fk_data_pagamento
+WHERE tf.tipo_transacao = %s
+  AND tf.status_transacao IN ('Prevista', 'Confirmada')
+  AND COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
+  AND (%s = 'abertas'
+       OR (%s = 'vencidas' AND t.data < CURRENT_DATE)
+       OR (%s = 'hoje'     AND t.data = CURRENT_DATE)
+       OR (%s = 'semana'   AND t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7));
+
+--QUERY: inserir_conta
+-- Número da transação gerado aqui (o funcionário não precisa saber qual é o próximo).
+INSERT INTO financeiro.fato_transacao_financeira
+    (numero_transacao, fk_data_pagamento, fk_forma_pagamento, tipo_transacao,
+     valor_total_transacao, status_transacao, historico)
+VALUES ((SELECT COALESCE(MAX(numero_transacao), 0) + 1 FROM financeiro.fato_transacao_financeira),
+        (SELECT id_tempo FROM geral.dim_tempo WHERE data = %s),
+        %s, %s, %s, 'Prevista', %s)
+RETURNING id_transacao, numero_transacao;
+
+--QUERY: baixar_conta
+-- Recebida/paga: status Paga e a data passa a ser a do pagamento.
+UPDATE financeiro.fato_transacao_financeira
+SET status_transacao = 'Paga',
+    fk_data_pagamento = (SELECT id_tempo FROM geral.dim_tempo WHERE data = %s),
+    fk_forma_pagamento = COALESCE(%s, fk_forma_pagamento)
+WHERE id_transacao = %s AND status_transacao IN ('Prevista', 'Confirmada')
+RETURNING id_transacao;
+
+--QUERY: cancelar_conta
+UPDATE financeiro.fato_transacao_financeira
+SET status_transacao = 'Cancelada'
+WHERE id_transacao = %s AND status_transacao IN ('Prevista', 'Confirmada')
+RETURNING id_transacao;

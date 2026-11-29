@@ -13,6 +13,28 @@ export const fmt = {
   monthYear: (s) => s ? new Date(`${s}T00:00:00`).toLocaleDateString("pt-BR", { month: "2-digit", year: "numeric" }) : "—",
 };
 
+/* Lê valor digitado: "1.250,90", "1250,90", "1250.90" e "845.3" -> número (NaN se inválido). */
+export function parseNum(v) {
+  let t = String(v ?? "").trim().replace(/\s|R\$/g, "");
+  if (!t) return NaN;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+
+/* Número de formulário: vazio -> padrao; inválido -> erro 422 com o nome do campo (vira cartão "Confira os campos"). */
+export function lerNumero(v, rotulo, padrao = 0) {
+  if (v === null || v === undefined || String(v).trim() === "") return padrao;
+  if (typeof v === "number") return v;
+  const n = parseNum(v);
+  if (Number.isNaN(n)) {
+    const e = new Error(`${rotulo}: "${v}" não é um número válido. Use só números, com vírgula nos centavos (ex.: 129,90).`);
+    e.status = 422;
+    throw e;
+  }
+  return n;
+}
+
 /* ── Loading / Error ── */
 export const LoadingState = ({ label = "Carregando..." }) => (
   <div className="loading-state">
@@ -93,11 +115,62 @@ export const SearchSelect = ({
   );
 };
 
-export const ErrorState = ({ msg }) => (
-  <div className="error-state">
-    <I.alert size={14} /> {msg || "Erro ao carregar dados."}
-  </div>
-);
+/* ── Erros: o que aconteceu e o que fazer, pelo status HTTP ── */
+const ERROS_HTTP = {
+  0:   { titulo: "Sem conexão com o servidor", acao: "Confira sua internet e se o sistema está no ar. Depois, tente de novo." },
+  400: { titulo: "Pedido inválido", acao: "Revise os dados informados e tente de novo." },
+  401: { titulo: "Acesso não autorizado", acao: "Entre de novo no sistema. Se continuar, peça acesso ao responsável." },
+  403: { titulo: "Sem permissão", acao: "Seu usuário não pode fazer esta ação. Fale com o administrador do sistema." },
+  404: { titulo: "Registro não encontrado", acao: "Ele pode ter sido excluído ou alterado por outra pessoa. Atualize a tela e tente de novo." },
+  405: { titulo: "Ação não permitida", acao: "Esta operação não está disponível para este registro." },
+  406: { titulo: "Formato não aceito", acao: "Atualize a página (F5) e tente de novo. Se continuar, avise o responsável." },
+  408: { titulo: "O servidor demorou para responder", acao: "Aguarde alguns segundos e tente de novo." },
+  409: { titulo: "Conflito com dados já existentes", acao: "Veja o motivo acima: o registro pode já existir ou estar em uso." },
+  413: { titulo: "Dados grandes demais", acao: "Reduza a quantidade de informação enviada e tente de novo." },
+  415: { titulo: "Formato não aceito", acao: "Atualize a página (F5) e tente de novo. Se continuar, avise o responsável." },
+  422: { titulo: "Confira os campos", acao: "Algum campo está vazio ou com valor inválido. Corrija e salve de novo." },
+  429: { titulo: "Muitas tentativas seguidas", acao: "Espere um minuto antes de tentar de novo." },
+  500: { titulo: "Erro no servidor", acao: "Tente de novo. Se continuar, avise o responsável pelo sistema dizendo o que estava fazendo." },
+  502: { titulo: "Serviço fora do ar", acao: "O servidor está reiniciando ou fora do ar. Aguarde alguns segundos e tente de novo." },
+  503: { titulo: "Serviço indisponível", acao: "O servidor ou o banco de dados não está respondendo. Aguarde alguns segundos e tente de novo." },
+  504: { titulo: "O servidor demorou para responder", acao: "Aguarde alguns segundos e tente de novo." },
+};
+
+export function descreverErro(erro) {
+  if (!erro) return null;
+  if (typeof erro === "string") return { titulo: "Atenção", mensagem: erro, acao: null, status: null, campos: [] };
+  const status = typeof erro.status === "number" ? erro.status : null;
+  const base = ERROS_HTTP[status]
+    || (status >= 500 ? ERROS_HTTP[500] : status >= 400 ? ERROS_HTTP[400]
+      : { titulo: "Algo deu errado", acao: "Atualize a página (F5) e tente de novo." });
+  return { ...base, mensagem: erro.message || "", status, campos: erro.campos || [] };
+}
+
+export const ErrorCard = ({ erro, onRetry, onClose, compact = false }) => {
+  const e = descreverErro(erro);
+  if (!e) return null;
+  return (
+    <div className={"error-card" + (compact ? " compact" : "")} role="alert" data-testid="error-card">
+      <I.alert size={16} />
+      <div className="error-card-body">
+        <div className="error-card-title">
+          {e.titulo}
+          {e.status !== null && <span className="error-card-code">{e.status === 0 ? "sem conexão" : `erro ${e.status}`}</span>}
+        </div>
+        {e.campos.length > 1 ? (
+          <ul className="error-card-list">{e.campos.map((c) => <li key={c}>{c}</li>)}</ul>
+        ) : e.mensagem ? (
+          <div className="error-card-msg">{e.mensagem}</div>
+        ) : null}
+        {e.acao && <div className="error-card-acao"><b>O que fazer:</b> {e.acao}</div>}
+        {onRetry && <button className="btn" style={{ marginTop: 8, fontSize: 12, padding: "5px 10px" }} onClick={onRetry}><I.refresh size={12} /> Tentar de novo</button>}
+      </div>
+      {onClose && <button className="icon-btn" style={{ width: 22, height: 22, flexShrink: 0 }} onClick={onClose} aria-label="Fechar aviso"><I.close size={12} /></button>}
+    </div>
+  );
+};
+
+export const ErrorState = ({ msg, onRetry }) => <ErrorCard erro={msg || "Erro ao carregar dados."} onRetry={onRetry} compact />;
 
 export function useApi(fn, deps = []) {
   const [data, setData] = useState(null);
@@ -111,7 +184,7 @@ export function useApi(fn, deps = []) {
       const result = await fn();
       setData(result);
     } catch (e) {
-      setError(e.message);
+      setError(e);
     } finally {
       setLoading(false);
     }

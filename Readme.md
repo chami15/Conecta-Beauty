@@ -72,14 +72,24 @@ Foi criado com o objetivo de atualizar as 4 Materialized Views: `cubo_vendas`, `
 
 ## Operacional x gerencial
 
-- **Frontend (operacional):** a tela **Vendas** registra pedidos e acompanha o andamento
-  (Pendente → Confirmado → Enviado → Entregue, ou Cancelado). Cada venda é gravada numa
-  única transação no mesmo padrão do ERP: `fato_pedido`, `fato_venda` (um registro por item),
-  saída de estoque "Venda" (o trigger `trg_atualizar_saldo` recusa venda sem saldo), receita
-  "Venda pedido #N" e custo "CMV pedido #N" em `fato_transacao_financeira`. Entregar marca a
-  receita como paga; cancelar devolve os itens ao estoque e cancela as transações.
-  API: `/api/vendas` (`backend/app/api/routes/vendas.py`, consultas em `backend/sql/pedidos.sql`).
-- **Power BI (gerencial):** análises e comparativos sobre o DW, os cubos e a camada gold.
+O frontend é a ferramenta do dia a dia dos funcionários; as análises para a gestão decidir ficam no **Power BI**.
+
+- **Vendas:** registra pedidos e acompanha o andamento (Pendente → Confirmado → Enviado → Entregue,
+  ou Cancelado). Cada venda é gravada numa única transação no mesmo padrão do ERP: `fato_pedido`,
+  `fato_venda` (um registro por item), saída de estoque "Venda" (o trigger `trg_atualizar_saldo` recusa
+  venda sem saldo), receita "Venda pedido #N" e custo "CMV pedido #N" em `fato_transacao_financeira`.
+  Entregar marca a receita como paga; cancelar devolve os itens ao estoque e cancela as transações.
+  API: `/api/vendas` (consultas em `backend/sql/pedidos.sql`).
+- **Financeiro:** contas a receber e a pagar (vencidas, vencem hoje, próximos 7 dias), cadastro de
+  conta, baixa (recebido/pago) e cancelamento. O CMV das vendas não entra como conta a pagar.
+  API: `/api/financeiro/contas`.
+- **Administrativo e Estoque:** cadastros (clientes, produtos, fornecedores, canais, movimentações,
+  fretes, transportadoras).
+- **Erros:** o backend traduz erros do banco em mensagens claras (`backend/utils/erros.py`) e a tela mostra
+  um cartão com o que aconteceu e o que fazer (401, 403, 404, 409, 422, 500, 503, sem conexão...).
+- **Power BI em dia:** depois de cada venda, mudança de status ou baixa de conta, a API atualiza os
+  cubos OLAP em segundo plano (`backend/utils/cubos.py`). Quem lê as tabelas ou os cubos vê a venda no
+  próximo "Atualizar" do Power BI; a camada gold só muda quando a Function roda (todo dia às 6h ou pela URL).
 
 ---
 

@@ -1,1 +1,13 @@
 /* ── Conecta Beauty ERP · Tela Financeiro ── */
+
+/* Painel de contas (operacional) */
+.card-botao {
+  all: unset; box-sizing: border-box; cursor: pointer; display: block;
+  padding: 10px 20px 14px; min-height: 92px; border-radius: var(--r-lg, 10px);
+  background: var(--bg-1, rgba(255,255,255,0.03)); border: 1px solid var(--line);
+  border-top: 3px solid var(--line-2); transition: border-color 0.15s, background 0.15s;
+}
+.card-botao:hover { border-color: var(--line-2); }
+.card-botao.ativo { border-top-color: var(--accent); background: var(--accent-bg); }
+.card-botao:focus-visible { outline: 3px solid var(--accent-bg); }
+.seg-contas { display: inline-flex; gap: 4px; }

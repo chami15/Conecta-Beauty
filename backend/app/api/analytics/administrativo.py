@@ -1,3 +1,4 @@
+from psycopg2 import errors
 from fastapi import HTTPException
 from utils.query_executor import executar_query
 
@@ -130,7 +131,7 @@ def deletar_cliente(id: int) -> dict:
         return {"deleted": True, "id_cliente": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: cliente possui registros vinculados")
 
 
@@ -219,7 +220,7 @@ def deletar_produto(id: int) -> dict:
         return {"deleted": True, "id_produto": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: produto possui registros vinculados")
 
 
@@ -288,7 +289,7 @@ def deletar_fornecedor(id: int) -> dict:
         return {"deleted": True, "id_fornecedor": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: fornecedor possui registros vinculados")
 
 
@@ -340,5 +341,5 @@ def deletar_canal(id: int) -> dict:
         return {"deleted": True, "id_canal_venda": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: canal possui registros vinculados")

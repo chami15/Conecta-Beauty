@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.ml import predictor
 from app.ml.treinar import treinar_modelo as _treinar_modelo
 from app.ml import kmeans
+from utils.erros import traduzir_erro
 
 router = APIRouter(prefix="/api/ml", tags=["Machine Learning"])
 
@@ -28,7 +29,7 @@ def treinar_modelo():
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/previsao")
@@ -41,7 +42,7 @@ def previsao_faturamento(
     except FileNotFoundError as e:
         raise HTTPException(404, str(e))
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 # ------------------------- K-Means: segmentação de pedidos ----------------------

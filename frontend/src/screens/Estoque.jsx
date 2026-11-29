@@ -2,8 +2,9 @@ import { useState, useEffect, useMemo } from "react";
 import { I } from "../components/icons";
 import {
   Card, KPI, ManageDropdown, AnalysisFilter, CrudToolbar, DataTable,
-  Drawer, Field, Insight, Heatmap, SearchSelect,
+  Drawer, Field, ErrorCard, Insight, Heatmap, SearchSelect,
   useApi, LoadingState, ErrorState, Pagination, StarRating, StockLevel, fmt,
+ lerNumero,
 } from "../components/ui";
 import { MovimentacoesChart } from "../components/ChartComponents";
 import { api } from "../api";
@@ -55,7 +56,8 @@ export default function Estoque({ dateFrom, dateTo }) {
       else row = null;
       openEdit(row);
     } catch (e) {
-      setCrudError("Nao foi possivel carregar o registro para edicao.");
+      e.message = `Não foi possível abrir o registro para edição. ${e.message || ""}`.trim();
+      setCrudError(e);
     }
   };
 
@@ -68,7 +70,7 @@ export default function Estoque({ dateFrom, dateTo }) {
         body.fk_produto = parseInt(body.fk_produto) || 0;
         body.fk_tipo_movimentacao = parseInt(body.fk_tipo_movimentacao) || 0;
         body.quantidade = parseInt(body.quantidade) || 0;
-        body.valor_unitario = parseFloat(body.valor_unitario) || 0;
+        body.valor_unitario = lerNumero(body.valor_unitario, "Valor unitário", 0);
         body.fk_fornecedor = body.fk_fornecedor ? parseInt(body.fk_fornecedor) : null;
         await api.estoque.movimentacoes.create(body);
       } else if (route === "fretes") {
@@ -77,8 +79,8 @@ export default function Estoque({ dateFrom, dateTo }) {
           body.fk_transportadora = parseInt(body.fk_transportadora) || 0;
           body.fk_localizacao_origem = parseInt(body.fk_localizacao_origem) || 0;
           body.fk_localizacao_destino = parseInt(body.fk_localizacao_destino) || 0;
-          body.peso_total_kg = parseFloat(body.peso_total_kg) || 0;
-          body.valor_frete = parseFloat(body.valor_frete) || 0;
+          body.peso_total_kg = lerNumero(body.peso_total_kg, "Peso total (kg)", 0);
+          body.valor_frete = lerNumero(body.valor_frete, "Valor do frete", 0);
           body.prazo_entrega_dias = body.prazo_entrega_dias ? parseInt(body.prazo_entrega_dias) : null;
           body.houve_avaria = body.houve_avaria === true || body.houve_avaria === "true";
           if (!body.status_frete) body.status_frete = "Aguardando";
@@ -89,15 +91,15 @@ export default function Estoque({ dateFrom, dateTo }) {
             dias_atraso: body.dias_atraso ? parseInt(body.dias_atraso) : null,
             houve_avaria: body.houve_avaria === true || body.houve_avaria === "true",
             fk_transportadora: parseInt(body.fk_transportadora) || 0,
-            peso_total_kg: parseFloat(body.peso_total_kg) || 0,
-            valor_frete: parseFloat(body.valor_frete) || 0,
+            peso_total_kg: lerNumero(body.peso_total_kg, "Peso total (kg)", 0),
+            valor_frete: lerNumero(body.valor_frete, "Valor do frete", 0),
             prazo_entrega_dias: body.prazo_entrega_dias ? parseInt(body.prazo_entrega_dias) : null,
           };
           await api.estoque.fretes.update(drawerRow?.id, updateBody);
         }
       } else if (route === "transportadoras") {
         body.media_entrega = parseInt(body.media_entrega) || 7;
-        body.frete_kg_base = body.frete_kg_base ? parseFloat(body.frete_kg_base) : null;
+        body.frete_kg_base = lerNumero(body.frete_kg_base, "Frete base por kg", null);
         body.ativo = body.ativo !== "false" && body.ativo !== false;
         if (drawerMode === "create") await api.estoque.transportadoras.create(body);
         else await api.estoque.transportadoras.update(drawerRow?.id, body);
@@ -112,16 +114,15 @@ export default function Estoque({ dateFrom, dateTo }) {
       setPage(1);
       setCrudReload((r) => r + 1);
     } catch (e) {
-      if (route === "movimentacoes" && e.message.toLowerCase().includes("saldo")) {
-        setSaveError("Saldo insuficiente para executar esta operação.");
-      } else {
-        setSaveError(e.message);
-      }
+      setSaveError(e);
     }
   };
 
   const handleDelete = async () => {
+    const qtd = selected.size;
+    if (!qtd || !window.confirm(`Excluir ${qtd} registro(s)? Esta ação não pode ser desfeita.`)) return;
     const failed = [];
+    let ultimoErro = null;
     for (const id of selected) {
       try {
         if (route === "movimentacoes") await api.estoque.movimentacoes.delete(id);
@@ -129,10 +130,16 @@ export default function Estoque({ dateFrom, dateTo }) {
         else if (route === "transportadoras") await api.estoque.transportadoras.delete(id);
       } catch (e) {
         failed.push(id);
+        ultimoErro = e;
       }
     }
     setSelected(new Set());
-    setCrudError(failed.length ? `Nao foi possivel excluir ${failed.length} registro(s).` : null);
+    if (failed.length) {
+      ultimoErro.message = `${failed.length} de ${qtd} registro(s) não foram excluídos. ${ultimoErro.message || ""}`.trim();
+      setCrudError(ultimoErro);
+    } else {
+      setCrudError(null);
+    }
     setPage(1);
     setCrudReload((r) => r + 1);
   };
@@ -195,11 +202,11 @@ export default function Estoque({ dateFrom, dateTo }) {
         footer={
           <>
             <button className="btn ghost" onClick={() => setDrawerOpen(false)}>Cancelar</button>
-            {saveError && <span style={{ color: "var(--neg)", fontSize: 12, flex: 1, textAlign: "center" }}>{saveError}</span>}
             <button className="btn primary" onClick={handleSave}><I.check size={13} /> Salvar</button>
           </>
         }
       >
+        {saveError && <ErrorCard erro={saveError} onClose={() => setSaveError(null)} />}
         <EstoqueForm entity={route} data={formData} onChange={setFormData} drawerMode={drawerMode} />
       </Drawer>
     </>
@@ -657,7 +664,7 @@ function EstoqueCrud({ entity, page, onPage, selected, toggle, setSelected, onAd
             </>
           )}
         />
-        {actionError && <ErrorState msg={actionError} />}
+        {actionError && <ErrorCard erro={actionError} />}
         {loading ? <LoadingState /> : error ? <ErrorState msg={error} /> : (
           <>
             <DataTable columns={cols} rows={rows} selected={selected} onToggle={toggle}

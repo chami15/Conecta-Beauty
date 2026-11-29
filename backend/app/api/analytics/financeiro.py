@@ -1,5 +1,7 @@
+from psycopg2 import errors
 from fastapi import HTTPException
 from utils.query_executor import executar_query
+from utils.tempo import garantir_datas
 
 
 def _time_params(ano=None, mes=None):
@@ -76,7 +78,7 @@ def fmt_transacao(r: dict) -> dict:
         "historico": r["historico"],
         "forma_pagamento": r["forma_pagamento"],
         "data_pagamento": str(r["data_pagamento"]) if r["data_pagamento"] else None,
-        "data_hora_lancamento": str(r["data_hora_lancamento"]),
+        "data_hora_lancamento": str(r["data_hora_lancamento"])[:19],
     }
 
 
@@ -128,6 +130,7 @@ def buscar_transacao(id: int) -> dict:
 
 
 def criar_transacao(data) -> dict:
+    garantir_datas(data.data_pagamento)
     rows = executar_query(
         "financeiro:inserir_transacao",
         returning=True,
@@ -145,6 +148,7 @@ def criar_transacao(data) -> dict:
 
 
 def atualizar_transacao(id: int, data) -> dict:
+    garantir_datas(data.data_pagamento)
     rows = executar_query(
         "financeiro:atualizar_transacao",
         returning=True,
@@ -172,7 +176,7 @@ def deletar_transacao(id: int) -> dict:
         return {"deleted": True, "id_transacao": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: transação possui registros vinculados")
 
 
@@ -220,5 +224,68 @@ def deletar_forma_pagamento(id: int) -> dict:
         return {"deleted": True, "id_forma_pagamento": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: forma de pagamento possui registros vinculados")
+
+
+# ─────────────────────────────────────────────
+# Contas a receber e a pagar (painel operacional)
+# ─────────────────────────────────────────────
+
+TIPO_CONTA = {"receber": "Credito", "pagar": "Debito"}
+
+
+def resumo_contas() -> dict:
+    vazio = {k: 0 for k in ("vencidas_qtd", "vencidas_valor", "hoje_qtd", "hoje_valor",
+                            "semana_qtd", "semana_valor", "abertas_qtd", "abertas_valor")}
+    out = {"receber": dict(vazio), "pagar": dict(vazio)}
+    for r in executar_query("financeiro:contas_resumo"):
+        chave = "receber" if r["tipo_transacao"] == "Credito" else "pagar"
+        out[chave] = {k: (float(r[k]) if k.endswith("_valor") else int(r[k])) for k in vazio}
+    return out
+
+
+def listar_contas(tipo: str, situacao: str, page: int, page_size: int) -> dict:
+    t = TIPO_CONTA[tipo]
+    filtro = (situacao,) * 4
+    rows = executar_query("financeiro:listar_contas",
+                          params=(t, *filtro, situacao, page_size, (page - 1) * page_size))
+    total = executar_query("financeiro:total_contas", params=(t, *filtro))[0]
+    return {
+        "data": [{**fmt_transacao(r), "fk_forma_pagamento": r["fk_forma_pagamento"],
+                  "dias_atraso": int(r["dias_atraso"]) if r["dias_atraso"] is not None else None} for r in rows],
+        "total": int(total["total"]),
+        "valor_total": float(total["valor"]),
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+def criar_conta(data) -> dict:
+    garantir_datas(data.vencimento)
+    rows = executar_query("financeiro:inserir_conta", returning=True, params=(
+        str(data.vencimento), data.fk_forma_pagamento, TIPO_CONTA[data.tipo], data.valor, data.descricao.strip()))
+    return {"id_transacao": rows[0]["id_transacao"], "numero_transacao": rows[0]["numero_transacao"]}
+
+
+def baixar_conta(id: int, data) -> dict:
+    from datetime import date as _date
+    quando = data.data_pagamento or _date.today()
+    garantir_datas(quando)
+    rows = executar_query("financeiro:baixar_conta", returning=True, params=(str(quando), data.fk_forma_pagamento, id))
+    if not rows:
+        _conta_nao_aberta(id)
+    return buscar_transacao(id)
+
+
+def cancelar_conta(id: int) -> dict:
+    rows = executar_query("financeiro:cancelar_conta", returning=True, params=(id,))
+    if not rows:
+        _conta_nao_aberta(id)
+    return buscar_transacao(id)
+
+
+def _conta_nao_aberta(id: int):
+    atual = buscar_transacao(id)  # 404 se não existir
+    raise HTTPException(409, f"Esta conta já está '{atual['status_transacao']}': só contas em aberto "
+                             "(Prevista ou Confirmada) podem ser baixadas ou canceladas. Atualize a lista.")

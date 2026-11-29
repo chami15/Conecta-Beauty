@@ -1,9 +1,11 @@
 from typing import Optional
 from datetime import date
 from enum import Enum
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from pydantic import BaseModel, Field
 from app.api.analytics import financeiro as analytics
+from utils.cubos import atualizar_cubos
+from utils.erros import traduzir_erro
 
 router = APIRouter(prefix="/api/financeiro", tags=["Financeiro"])
 
@@ -38,7 +40,7 @@ class TransacaoBody(BaseModel):
     data_pagamento: Optional[date] = None
     fk_forma_pagamento: Optional[int] = None
     tipo_transacao: TipoTransacao
-    valor_total_transacao: float
+    valor_total_transacao: float = Field(gt=0)
     status_transacao: StatusTransacao = StatusTransacao.prevista
     historico: Optional[str] = None
 
@@ -56,7 +58,7 @@ def kpis(ano: int | None = Query(None), mes: int | None = Query(None, ge=1, le=1
     try:
         return analytics.get_kpis(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/receita-vs-despesa")
@@ -64,7 +66,7 @@ def receita_vs_despesa(ano: int | None = Query(None), mes: int | None = Query(No
     try:
         return analytics.get_receita_vs_despesa(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/mix-pagamento")
@@ -72,7 +74,83 @@ def mix_pagamento(ano: int | None = Query(None), mes: int | None = Query(None, g
     try:
         return analytics.get_mix_pagamento(ano=ano, mes=mes)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
+
+
+# ─────────────────────────────────────────────
+# Contas a receber e a pagar (painel operacional)
+# ─────────────────────────────────────────────
+
+class TipoConta(str, Enum):
+    receber = "receber"
+    pagar = "pagar"
+
+
+class SituacaoConta(str, Enum):
+    vencidas = "vencidas"
+    hoje = "hoje"
+    semana = "semana"
+    abertas = "abertas"
+
+
+class ContaBody(BaseModel):
+    tipo: TipoConta
+    descricao: str = Field(min_length=3, max_length=200)
+    valor: float = Field(gt=0)
+    vencimento: date
+    fk_forma_pagamento: Optional[int] = None
+
+
+class BaixaBody(BaseModel):
+    data_pagamento: Optional[date] = None  # vazio = hoje
+    fk_forma_pagamento: Optional[int] = None
+
+
+@router.get("/contas/resumo")
+def contas_resumo():
+    try:
+        return analytics.resumo_contas()
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.get("/contas")
+def listar_contas(tipo: TipoConta = TipoConta.receber, situacao: SituacaoConta = SituacaoConta.vencidas,
+                  page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+    try:
+        return analytics.listar_contas(tipo.value, situacao.value, page, page_size)
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.post("/contas", status_code=201)
+def criar_conta(body: ContaBody, tarefas: BackgroundTasks):
+    try:
+        resultado = analytics.criar_conta(body)
+        tarefas.add_task(atualizar_cubos)
+        return resultado
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.put("/contas/{id}/baixa")
+def baixar_conta(id: int, body: BaixaBody, tarefas: BackgroundTasks):
+    try:
+        resultado = analytics.baixar_conta(id, body)
+        tarefas.add_task(atualizar_cubos)
+        return resultado
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.put("/contas/{id}/cancelar")
+def cancelar_conta(id: int, tarefas: BackgroundTasks):
+    try:
+        resultado = analytics.cancelar_conta(id)
+        tarefas.add_task(atualizar_cubos)
+        return resultado
+    except Exception as e:
+        raise traduzir_erro(e)
 
 
 # ─────────────────────────────────────────────
@@ -84,7 +162,7 @@ def listar_transacoes(page: int = Query(1, ge=1), page_size: int = Query(20, ge=
     try:
         return analytics.listar_transacoes(page, page_size)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/a-receber")
@@ -92,7 +170,7 @@ def a_receber(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=10
     try:
         return analytics.listar_a_receber(page, page_size)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/a-pagar")
@@ -100,7 +178,7 @@ def a_pagar(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)
     try:
         return analytics.listar_a_pagar(page, page_size)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/transacoes/{id}")
@@ -113,7 +191,7 @@ def criar_transacao(body: TransacaoBody):
     try:
         return analytics.criar_transacao(body)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.put("/transacoes/{id}")
@@ -135,7 +213,7 @@ def listar_formas_pagamento():
     try:
         return analytics.listar_formas_pagamento()
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.get("/formas-pagamento/{id}")
@@ -148,7 +226,7 @@ def criar_forma_pagamento(body: FormaPagamentoBody):
     try:
         return analytics.criar_forma_pagamento(body)
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise traduzir_erro(e)
 
 
 @router.put("/formas-pagamento/{id}")

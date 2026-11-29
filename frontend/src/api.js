@@ -11,8 +11,19 @@ function withQuery(path, query = {}) {
   return qs ? `${path}?${qs}` : path;
 }
 
+// Erro da API com o status HTTP: a tela usa o status para explicar o que houve e o que fazer
+// (componente ErrorCard em components/ui.jsx).
+export class ApiError extends Error {
+  constructor(status, message, campos) {
+    super(message);
+    this.status = status;
+    this.campos = campos || [];
+  }
+}
+
 async function handleError(res) {
-  let detail = `${res.status} ${res.statusText}`;
+  let detail = "";
+  let campos = [];
   try {
     const body = await res.json();
     if (typeof body?.detail === "string") {
@@ -20,18 +31,31 @@ async function handleError(res) {
     } else if (Array.isArray(body?.detail)) {
       detail = body.detail.map((d) => d.msg ?? String(d)).join("; ");
     }
-  } catch (_) {}
-  throw new Error(detail);
+    if (Array.isArray(body?.campos)) campos = body.campos;
+  } catch (_) {
+    // Sem JSON: normalmente o backend está fora do ar e quem respondeu foi o proxy.
+    if (res.status >= 500) throw new ApiError(503, "O servidor da aplicação não respondeu.");
+  }
+  throw new ApiError(res.status, detail, campos);
+}
+
+// fetch só falha sozinho quando não há conexão (servidor desligado, internet fora).
+async function chamar(path, init) {
+  try {
+    return await fetch(BASE + path, init);
+  } catch (_) {
+    throw new ApiError(0, "Não foi possível conectar ao servidor.");
+  }
 }
 
 async function get(path) {
-  const res = await fetch(BASE + path);
+  const res = await chamar(path);
   if (!res.ok) await handleError(res);
   return res.json();
 }
 
 async function post(path, body) {
-  const res = await fetch(BASE + path, {
+  const res = await chamar(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -41,7 +65,7 @@ async function post(path, body) {
 }
 
 async function put(path, body) {
-  const res = await fetch(BASE + path, {
+  const res = await chamar(path, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -51,7 +75,7 @@ async function put(path, body) {
 }
 
 async function del(path) {
-  const res = await fetch(BASE + path, { method: "DELETE" });
+  const res = await chamar(path, { method: "DELETE" });
   if (!res.ok) await handleError(res);
   return res.json();
 }
@@ -132,8 +156,13 @@ export const api = {
       delete: (id) => del(`/api/financeiro/transacoes/${id}`),
     },
 
-    aReceber: (page = 1, size = 20) => get(`/api/financeiro/a-receber?page=${page}&page_size=${size}`),
-    aPagar: (page = 1, size = 20) => get(`/api/financeiro/a-pagar?page=${page}&page_size=${size}`),
+    contas: {
+      resumo: () => get("/api/financeiro/contas/resumo"),
+      list: (tipo, situacao, page = 1, size = 15) => get(withQuery("/api/financeiro/contas", { tipo, situacao, page, page_size: size })),
+      create: (body) => post("/api/financeiro/contas", body),
+      baixar: (id, body = {}) => put(`/api/financeiro/contas/${id}/baixa`, body),
+      cancelar: (id) => put(`/api/financeiro/contas/${id}/cancelar`),
+    },
 
     formasPagamento: {
       list: () => get("/api/financeiro/formas-pagamento"),
@@ -190,16 +219,8 @@ export const api = {
     descritivasProdutos: (filters) => get(withQuery("/api/analytics/estoque/descritivas", filters)),
   },
 
-  // ─── ML ────────────────────────────────────────────────
+  // ─── ML (só a previsão usada no gráfico do Início; o resto fica no Power BI) ───
   ml: {
-    status: () => get("/api/ml/status"),
-    treinar: () => post("/api/ml/treinar"),
     previsao: (horizonte = 3) => get(`/api/ml/previsao?horizonte=${horizonte}`),
-    kmeans: {
-      status: () => get("/api/ml/kmeans/status"),
-      treinar: (nClusters = 3) => post(`/api/ml/kmeans/treinar?n_clusters=${nClusters}`),
-      avaliar: () => get("/api/ml/kmeans/avaliar"),
-      resultados: (offset = 0, limite = 50) => get(`/api/ml/kmeans/resultados?offset=${offset}&limite=${limite}`),
-    },
   },
 };

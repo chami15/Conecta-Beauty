@@ -1,5 +1,7 @@
+from psycopg2 import errors
 from fastapi import HTTPException
 from utils.query_executor import executar_query
+from utils.tempo import garantir_datas
 
 
 def _time_params(ano=None, mes=None):
@@ -154,6 +156,7 @@ def get_tipos_movimentacao() -> list:
 
 
 def criar_movimentacao(data) -> dict:
+    garantir_datas(data.data_movimentacao)
     # Busca saldo atual do produto
     saldo_rows = executar_query("estoque:saldo_atual_produto", params=(data.fk_produto,))
     saldo_anterior = int(saldo_rows[0]["saldo_atual"]) if saldo_rows else 0
@@ -200,7 +203,7 @@ def deletar_movimentacao(id: int) -> dict:
         return {"deleted": True, "id_movimentacao": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir esta movimentação")
 
 
@@ -246,6 +249,9 @@ def buscar_frete(id: int) -> dict:
 
 
 def criar_frete(data) -> dict:
+    if not executar_query("pedidos:buscar_pedido", params=(data.numero_pedido,)):
+        raise HTTPException(422, f"O pedido {data.numero_pedido} não existe. Confira o número na tela de Vendas.")
+    garantir_datas(data.data_envio, data.data_entrega)
     rows = executar_query(
         "estoque:inserir_frete",
         returning=True,
@@ -297,7 +303,7 @@ def deletar_frete(id: int) -> dict:
         return {"deleted": True, "id_frete": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: frete possui registros vinculados")
 
 
@@ -358,5 +364,5 @@ def deletar_transportadora(id: int) -> dict:
         return {"deleted": True, "id_transportadora": id}
     except HTTPException:
         raise
-    except Exception:
+    except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: transportadora possui fretes vinculados")

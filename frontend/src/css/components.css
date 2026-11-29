@@ -510,3 +510,24 @@
 
 .ml-forecast-month { font-size: 10px; color: var(--fg-4); }
 .ml-forecast-val   { font-family: var(--data); font-size: 13px; font-weight: 700; color: var(--warn); }
+
+/* ── Cartão de erro (ErrorCard): o que aconteceu e o que fazer ── */
+.error-card {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px 14px; margin-bottom: 14px;
+  border-radius: 8px; background: var(--neg-bg);
+  border: 1px solid rgba(255,84,112,0.35); color: var(--fg);
+  font-size: 13px; line-height: 1.45;
+}
+.error-card > svg { color: var(--neg); flex-shrink: 0; margin-top: 2px; }
+.error-card.compact { margin-bottom: 0; }
+.error-card-body { flex: 1; min-width: 0; }
+.error-card-title { font-weight: 600; color: var(--neg); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.error-card-code {
+  font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  padding: 1px 6px; border-radius: 99px; border: 1px solid rgba(255,84,112,0.35); color: var(--neg);
+}
+.error-card-msg { margin-top: 3px; color: var(--fg-2, var(--fg)); }
+.error-card-list { margin: 4px 0 0 16px; padding: 0; }
+.error-card-acao { margin-top: 6px; color: var(--fg-3); font-size: 12px; }
+.error-card-acao b { color: var(--fg-2, var(--fg)); font-weight: 600; }
