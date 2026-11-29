@@ -70,6 +70,19 @@ Foi criado com o objetivo de atualizar as 4 Materialized Views: `cubo_vendas`, `
 
 ---
 
+## Operacional x gerencial
+
+- **Frontend (operacional):** a tela **Vendas** registra pedidos e acompanha o andamento
+  (Pendente → Confirmado → Enviado → Entregue, ou Cancelado). Cada venda é gravada numa
+  única transação no mesmo padrão do ERP: `fato_pedido`, `fato_venda` (um registro por item),
+  saída de estoque "Venda" (o trigger `trg_atualizar_saldo` recusa venda sem saldo), receita
+  "Venda pedido #N" e custo "CMV pedido #N" em `fato_transacao_financeira`. Entregar marca a
+  receita como paga; cancelar devolve os itens ao estoque e cancela as transações.
+  API: `/api/vendas` (`backend/app/api/routes/vendas.py`, consultas em `backend/sql/pedidos.sql`).
+- **Power BI (gerencial):** análises e comparativos sobre o DW, os cubos e a camada gold.
+
+---
+
 # **Para replicar o projeto**
 
 ### Pré-requisitos

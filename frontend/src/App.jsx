@@ -4,6 +4,7 @@ import Administrativo from "./screens/Administrativo";
 import Financeiro from "./screens/Financeiro";
 import Estoque from "./screens/Estoque";
 import MachineLearning from "./screens/MachineLearning";
+import Vendas from "./screens/Vendas";
 
 class ErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { error: null }; }
@@ -46,6 +47,7 @@ class ErrorBoundary extends React.Component {
 
 const NAV_ITEMS = [
   { id: "inicio",         label: "Início" },
+  { id: "vendas",         label: "Vendas" },
   { id: "administrativo", label: "Administrativo" },
   { id: "financeiro",     label: "Financeiro" },
   { id: "estoque",        label: "Estoque" },
@@ -120,6 +122,7 @@ export default function App() {
       <div className="screen" key={screen}>
         <ErrorBoundary key={screen}>
           {screen === "inicio"         && <Inicio />}
+          {screen === "vendas"         && <Vendas />}
           {screen === "administrativo" && <Administrativo />}
           {screen === "financeiro"     && <Financeiro />}
           {screen === "estoque"        && <Estoque />}

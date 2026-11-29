@@ -27,6 +27,7 @@ export const SearchSelect = ({
   options = [],
   placeholder = "Pesquisar...",
   emptyLabel = "Nenhuma opcao encontrada.",
+  onQueryChange, // opcional: busca no servidor enquanto digita (listas grandes)
 }) => {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -59,6 +60,7 @@ export const SearchSelect = ({
         onFocus={() => setOpen(true)}
         onChange={(e) => {
           setQuery(e.target.value);
+          onQueryChange?.(e.target.value);
           setOpen(true);
           if (!e.target.value) onChange?.("");
         }}
@@ -604,7 +606,7 @@ export const SideNav = ({ items, value, onChange, collapsed, onToggle }) => (
 );
 
 /* ── Drawer ── */
-export const Drawer = ({ open, onClose, title, eyebrow, children, footer }) => {
+export const Drawer = ({ open, onClose, title, eyebrow, children, footer, width }) => {
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape" && open) onClose?.(); };
     window.addEventListener("keydown", onKey);
@@ -613,7 +615,7 @@ export const Drawer = ({ open, onClose, title, eyebrow, children, footer }) => {
   return (
     <>
       <div className={"drawer-backdrop " + (open ? "open" : "")} onClick={onClose} />
-      <div className={"drawer " + (open ? "open" : "")}>
+      <div className={"drawer " + (open ? "open" : "")} style={width ? { width, maxWidth: "100vw" } : null}>
         <div className="drawer-head">
           <div>
             {eyebrow && <div className="card-sub" style={{ marginBottom: 4 }}>{eyebrow}</div>}

@@ -1,0 +1,427 @@
+import { useState, useEffect, useMemo, useRef } from "react";
+import { I } from "../components/icons";
+import {
+  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, Pagination, useApi, fmt,
+} from "../components/ui";
+import { api } from "../api";
+import "../css/Vendas.css";
+
+// Tela operacional: registrar vendas e acompanhar pedidos do dia a dia.
+// A visão gerencial (análises, comparativos) fica no Power BI.
+
+const STATUS = ["Pendente", "Confirmado", "Enviado", "Entregue", "Cancelado"];
+const STATUS_NOVO = ["Pendente", "Confirmado", "Enviado", "Entregue"]; // pedido novo não nasce cancelado
+const STATUS_TOM = { Pendente: "warn", Confirmado: "accent", Enviado: "accent", Entregue: "pos", Cancelado: "neg" };
+const PAGE_SIZE = 15;
+
+const itemVazio = () => ({ key: Math.random().toString(36).slice(2), fk_produto: "", quantidade: 1, valor_unitario: "" });
+const vendaVazia = () => ({
+  fk_cliente: "", fk_canal_venda: "", fk_forma_pagamento: "", status_pedido: "Confirmado",
+  valor_frete: "", data_hora_pedido: "", itens: [itemVazio()],
+});
+const num = (v) => {
+  const n = parseFloat(String(v ?? "").replace(",", "."));
+  return Number.isFinite(n) ? n : 0;
+};
+const dataHora = (s) => (s ? new Date(s).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
+
+const StatusChip = ({ status }) => <span className={"chip " + (STATUS_TOM[status] || "")}>{status}</span>;
+
+// Busca no servidor com atraso curto, guardando tudo que já veio (para manter o item escolhido na lista).
+function useBuscaRemota(buscar) {
+  const [resultados, setResultados] = useState([]);
+  const cache = useRef(new Map());
+  const timer = useRef(null);
+  const rodar = (termo) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      try {
+        const lista = await buscar(termo);
+        lista.forEach((r) => cache.current.set(String(r.id), r));
+        setResultados(lista);
+      } catch (_) { /* a lista só fica como estava */ }
+    }, 250);
+  };
+  useEffect(() => { rodar(""); return () => clearTimeout(timer.current); }, []);
+  const opcoes = (selecionado, rotulo) => {
+    const lista = [...resultados];
+    const sel = cache.current.get(String(selecionado));
+    if (sel && !lista.some((r) => String(r.id) === String(selecionado))) lista.unshift(sel);
+    return lista.map((r) => ({ value: r.id, label: rotulo(r) }));
+  };
+  return { rodar, opcoes, porId: (id) => cache.current.get(String(id)) };
+}
+
+export default function Vendas() {
+  const [statusFiltro, setStatusFiltro] = useState("");
+  const [page, setPage] = useState(1);
+  const [reload, setReload] = useState(0);
+  const [novaAberta, setNovaAberta] = useState(false);
+  const [detalhe, setDetalhe] = useState(null);
+  const [aviso, setAviso] = useState(null);
+
+  const pedidos = useApi(() => api.vendas.pedidos(page, PAGE_SIZE, statusFiltro), [page, statusFiltro, reload]);
+  useEffect(() => { setPage(1); }, [statusFiltro]);
+
+  const recarregar = () => setReload((r) => r + 1);
+  const resumo = pedidos.data?.resumo_status || {};
+  const emAberto = (resumo.Pendente || 0) + (resumo.Confirmado || 0) + (resumo.Enviado || 0);
+
+  const mudarStatus = async (numero, novo) => {
+    if (novo === "Cancelado" && !window.confirm(`Cancelar o pedido #${numero}? Os itens voltam ao estoque e a receita é cancelada.`)) return;
+    try {
+      const atualizado = await api.vendas.status(numero, novo);
+      setAviso({ tom: "pos", texto: `Pedido #${numero} agora está ${novo}.` });
+      if (detalhe?.numero_pedido === numero) setDetalhe(atualizado);
+      recarregar();
+    } catch (e) {
+      setAviso({ tom: "neg", texto: e.message });
+    }
+  };
+
+  const abrirDetalhe = async (numero) => {
+    try { setDetalhe(await api.vendas.pedido(numero)); } catch (e) { setAviso({ tom: "neg", texto: e.message }); }
+  };
+
+  return (
+    <>
+      <div className="screen-pad screen-anim">
+        <div className="screen-header">
+          <div>
+            <div className="screen-eyebrow">Operação · dia a dia</div>
+            <div className="screen-title">Vendas</div>
+          </div>
+          <button className="btn primary" data-testid="nova-venda" onClick={() => setNovaAberta(true)}>
+            <I.plus size={13} stroke={2.2} /> Nova venda
+          </button>
+        </div>
+
+        {aviso && (
+          <div className={"aviso-op " + aviso.tom} role="status">
+            {aviso.tom === "pos" ? <I.check size={14} /> : <I.alert size={14} />}
+            <span>{aviso.texto}</span>
+            <button className="icon-btn" style={{ width: 22, height: 22, marginLeft: "auto" }} onClick={() => setAviso(null)}><I.close size={12} /></button>
+          </div>
+        )}
+
+        <div className="grid grid-4" style={{ marginBottom: 16 }}>
+          <Card compact><KPI label="Pedidos em aberto" value={fmt.int(emAberto)} footnote="pendentes + confirmados + enviados" /></Card>
+          <Card compact><KPI label="Pendentes" value={fmt.int(resumo.Pendente)} footnote="aguardando confirmação" /></Card>
+          <Card compact><KPI label="A enviar" value={fmt.int(resumo.Confirmado)} footnote="confirmados, ainda não enviados" /></Card>
+          <Card compact><KPI label="Em trânsito" value={fmt.int(resumo.Enviado)} footnote="enviados, aguardando entrega" /></Card>
+        </div>
+
+        <Card
+          title="Pedidos"
+          sub="Mais recentes primeiro. Avance o status conforme o pedido anda; cancelar devolve os itens ao estoque."
+          flush
+        >
+          <div className="row filtro-status" style={{ padding: "0 20px 12px", gap: 6, flexWrap: "wrap" }}>
+            {["", ...STATUS].map((s) => (
+              <button
+                key={s || "todos"}
+                className={"btn " + (statusFiltro === s ? "primary" : "ghost")}
+                style={{ fontSize: 12, padding: "5px 10px" }}
+                onClick={() => setStatusFiltro(s)}
+              >
+                {s || "Todos"} <span style={{ opacity: 0.7 }}>{s ? fmt.int(resumo[s]) : fmt.int(Object.values(resumo).reduce((a, b) => a + b, 0))}</span>
+              </button>
+            ))}
+          </div>
+          {pedidos.loading && !pedidos.data ? <LoadingState /> : pedidos.error ? <ErrorState msg={pedidos.error} /> : (
+            <>
+              <div className="scroll-x">
+                <table className="table" data-testid="tabela-pedidos">
+                  <thead>
+                    <tr>
+                      <th>Nº</th><th>Data</th><th>Cliente</th><th>Canal</th><th>Pagamento</th>
+                      <th className="num">Un.</th><th className="num">Total</th><th>Status</th><th style={{ width: 210 }} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pedidos.data.data.length === 0 ? (
+                      <tr><td colSpan={9} style={{ padding: 40, textAlign: "center", color: "var(--fg-4)" }}>Nenhum pedido.</td></tr>
+                    ) : pedidos.data.data.map((p) => (
+                      <tr key={p.numero_pedido} data-pedido={p.numero_pedido}>
+                        <td className="mono"><a className="link-op" onClick={() => abrirDetalhe(p.numero_pedido)}>#{p.numero_pedido}</a></td>
+                        <td>{dataHora(p.data_hora_pedido)}</td>
+                        <td>{p.cliente}</td>
+                        <td>{p.canal_venda}</td>
+                        <td>{p.forma_pagamento}</td>
+                        <td className="num">{p.qtd_itens}</td>
+                        <td className="num">{fmt.brl(p.valor_total + (p.valor_frete || 0))}</td>
+                        <td><StatusChip status={p.status_pedido} /></td>
+                        <td>
+                          <AcoesStatus pedido={p} onMudar={mudarStatus} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ padding: "0 20px 16px" }}>
+                <Pagination page={page} total={pedidos.data.total} pageSize={PAGE_SIZE} onPage={setPage} />
+              </div>
+            </>
+          )}
+        </Card>
+      </div>
+
+      {novaAberta && (
+        <NovaVenda
+          onClose={() => setNovaAberta(false)}
+          onCriada={(r) => {
+            setNovaAberta(false);
+            setStatusFiltro("");
+            setPage(1);
+            setAviso({ tom: "pos", texto: `Pedido #${r.numero_pedido} registrado: ${r.qtd_itens} un., ${fmt.brl(r.valor_total + r.valor_frete)} (${r.status_pedido}).` });
+            recarregar();
+          }}
+        />
+      )}
+
+      <Drawer open={!!detalhe} onClose={() => setDetalhe(null)} eyebrow="PEDIDO" title={detalhe ? `#${detalhe.numero_pedido}` : ""} width={520}>
+        {detalhe && <DetalhePedido pedido={detalhe} onMudar={mudarStatus} />}
+      </Drawer>
+    </>
+  );
+}
+
+function AcoesStatus({ pedido, onMudar }) {
+  const avancar = pedido.proximos_status.filter((s) => s !== "Cancelado");
+  const podeCancelar = pedido.proximos_status.includes("Cancelado");
+  if (!avancar.length && !podeCancelar) return <span className="hint">status final</span>;
+  return (
+    <div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+      {avancar.map((s) => (
+        <button key={s} className="btn" style={{ fontSize: 11, padding: "4px 8px" }} onClick={() => onMudar(pedido.numero_pedido, s)}>
+          <I.arrowRight size={11} /> {s}
+        </button>
+      ))}
+      {podeCancelar && (
+        <button className="btn neg" style={{ fontSize: 11, padding: "4px 8px" }} onClick={() => onMudar(pedido.numero_pedido, "Cancelado")}>
+          Cancelar
+        </button>
+      )}
+    </div>
+  );
+}
+
+function DetalhePedido({ pedido, onMudar }) {
+  const total = pedido.valor_total + (pedido.valor_frete || 0);
+  return (
+    <>
+      <div className="grid grid-2" style={{ gap: 12, marginBottom: 16 }}>
+        <Field label="Cliente"><div>{pedido.cliente}</div></Field>
+        <Field label="Data"><div>{dataHora(pedido.data_hora_pedido)}</div></Field>
+        <Field label="Canal"><div>{pedido.canal_venda}</div></Field>
+        <Field label="Pagamento"><div>{pedido.forma_pagamento}</div></Field>
+        <Field label="Status"><div><StatusChip status={pedido.status_pedido} /></div></Field>
+      </div>
+      <table className="table" style={{ marginBottom: 16 }}>
+        <thead><tr><th>#</th><th>Produto</th><th className="num">Qtd</th><th className="num">Unit.</th><th className="num">Total</th></tr></thead>
+        <tbody>
+          {pedido.itens.map((i) => (
+            <tr key={i.numero_item}>
+              <td>{i.numero_item}</td><td>{i.nome_produto}</td><td className="num">{i.quantidade}</td>
+              <td className="num">{fmt.brl(i.valor_unitario)}</td><td className="num">{fmt.brl(i.valor_total)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ResumoValores itens={pedido.valor_total} frete={pedido.valor_frete} total={total} />
+      <div style={{ marginTop: 16 }}><AcoesStatus pedido={pedido} onMudar={onMudar} /></div>
+    </>
+  );
+}
+
+const ResumoValores = ({ itens, frete, total, custo }) => (
+  <div className="resumo-op">
+    <div><span>Itens</span><b>{fmt.brl(itens)}</b></div>
+    <div><span>Frete</span><b>{fmt.brl(frete)}</b></div>
+    {custo !== undefined && <div><span>Margem bruta</span><b className={itens - custo >= 0 ? "pos" : "neg"}>{fmt.brl(itens - custo)}{itens > 0 ? ` (${fmt.pctRaw(((itens - custo) / itens) * 100)})` : ""}</b></div>}
+    <div className="total"><span>Total do pedido</span><b data-testid="total-pedido">{fmt.brl(total)}</b></div>
+  </div>
+);
+
+function NovaVenda({ onClose, onCriada }) {
+  const [venda, setVenda] = useState(vendaVazia);
+  const [erro, setErro] = useState(null);
+  const [salvando, setSalvando] = useState(false);
+  const canais = useApi(() => api.admin.canais.list(), []);
+  const formas = useApi(() => api.financeiro.formasPagamento.list(), []);
+  const clientes = useBuscaRemota((t) => api.vendas.clientes(t).then((l) => l.map((c) => ({ ...c, id: c.id_cliente }))));
+  const produtos = useBuscaRemota((t) => api.vendas.produtos(t).then((l) => l.map((p) => ({ ...p, id: p.id_produto }))));
+
+  const set = (k) => (e) => setVenda((v) => ({ ...v, [k]: e?.target ? e.target.value : e }));
+  const setItem = (key, campo, valor) => setVenda((v) => ({
+    ...v, itens: v.itens.map((i) => (i.key === key ? { ...i, [campo]: valor } : i)),
+  }));
+  const escolherProduto = (key, id) => {
+    const p = produtos.porId(id);
+    setVenda((v) => ({
+      ...v,
+      itens: v.itens.map((i) => (i.key === key ? { ...i, fk_produto: id, valor_unitario: p ? p.preco_sugerido.toFixed(2).replace(".", ",") : i.valor_unitario } : i)),
+    }));
+  };
+
+  const contas = useMemo(() => {
+    let itens = 0; let custo = 0;
+    venda.itens.forEach((i) => {
+      const q = Math.trunc(num(i.quantidade));
+      itens += q * num(i.valor_unitario);
+      const p = produtos.porId(i.fk_produto);
+      if (p) custo += q * p.custo_unitario;
+    });
+    return { itens, custo, frete: num(venda.valor_frete), total: itens + num(venda.valor_frete) };
+  }, [venda]);
+
+  // Mesmas regras do backend, para avisar antes de enviar.
+  const validar = () => {
+    if (!venda.fk_cliente) return "Escolha o cliente.";
+    if (!venda.fk_canal_venda) return "Escolha o canal de venda.";
+    if (!venda.fk_forma_pagamento) return "Escolha a forma de pagamento.";
+    if (num(venda.valor_frete) < 0) return "O frete não pode ser negativo.";
+    const vistos = new Set();
+    for (const [n, i] of venda.itens.entries()) {
+      const rotulo = `Item ${n + 1}`;
+      if (!i.fk_produto) return `${rotulo}: escolha o produto.`;
+      if (vistos.has(String(i.fk_produto))) return `${rotulo}: produto repetido, junte as quantidades num item só.`;
+      vistos.add(String(i.fk_produto));
+      const q = num(i.quantidade);
+      if (!Number.isInteger(q) || q <= 0) return `${rotulo}: a quantidade precisa ser um número inteiro maior que zero.`;
+      if (num(i.valor_unitario) <= 0) return `${rotulo}: o preço precisa ser maior que zero.`;
+      const p = produtos.porId(i.fk_produto);
+      if (p && q > p.saldo_atual) return `${rotulo}: só há ${p.saldo_atual} em estoque de ${p.nome_produto.trim()}.`;
+    }
+    return null;
+  };
+
+  const salvar = async () => {
+    const problema = validar();
+    if (problema) { setErro(problema); return; }
+    setErro(null);
+    setSalvando(true);
+    try {
+      const r = await api.vendas.criar({
+        fk_cliente: Number(venda.fk_cliente),
+        fk_canal_venda: Number(venda.fk_canal_venda),
+        fk_forma_pagamento: Number(venda.fk_forma_pagamento),
+        status_pedido: venda.status_pedido,
+        valor_frete: num(venda.valor_frete),
+        data_hora_pedido: venda.data_hora_pedido || null,
+        itens: venda.itens.map((i) => ({
+          fk_produto: Number(i.fk_produto), quantidade: Math.trunc(num(i.quantidade)), valor_unitario: num(i.valor_unitario),
+        })),
+      });
+      onCriada(r);
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      eyebrow="NOVA VENDA"
+      title="Registrar pedido"
+      width={640}
+      footer={
+        <>
+          <button className="btn ghost" onClick={onClose}>Cancelar</button>
+          <button className="btn primary" data-testid="salvar-venda" onClick={salvar} disabled={salvando}>
+            <I.check size={13} /> {salvando ? "Registrando..." : "Registrar venda"}
+          </button>
+        </>
+      }
+    >
+      {erro && <div className="aviso-op neg" data-testid="erro-venda" style={{ marginBottom: 16 }}><I.alert size={14} /><span>{erro}</span></div>}
+
+      <Field label="Cliente">
+        <SearchSelect
+          value={venda.fk_cliente}
+          onChange={set("fk_cliente")}
+          onQueryChange={clientes.rodar}
+          options={clientes.opcoes(venda.fk_cliente, (c) => `${c.nome}${c.documento ? " · " + c.documento : ""}`)}
+          placeholder="Buscar por nome ou documento"
+          emptyLabel="Nenhum cliente encontrado."
+        />
+      </Field>
+      <div className="grid grid-2" style={{ gap: 12 }}>
+        <Field label="Canal de venda">
+          <select data-testid="canal" value={venda.fk_canal_venda} onChange={set("fk_canal_venda")}>
+            <option value="">Selecione</option>
+            {(canais.data || []).filter((c) => c.ativo !== false).map((c) => <option key={c.id} value={c.id}>{c.canal_venda}</option>)}
+          </select>
+        </Field>
+        <Field label="Forma de pagamento">
+          <select data-testid="forma" value={venda.fk_forma_pagamento} onChange={set("fk_forma_pagamento")}>
+            <option value="">Selecione</option>
+            {(formas.data || []).map((f) => <option key={f.id} value={f.id}>{f.forma_pagamento}</option>)}
+          </select>
+        </Field>
+        <Field label="Status inicial" hint="Entregue já lança a receita como paga.">
+          <select data-testid="status" value={venda.status_pedido} onChange={set("status_pedido")}>
+            {STATUS_NOVO.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Data e hora" hint="Em branco = agora.">
+          <input data-testid="data" type="datetime-local" value={venda.data_hora_pedido} onChange={set("data_hora_pedido")} />
+        </Field>
+      </div>
+
+      <div className="itens-op-head">
+        <span>Itens</span>
+        <button className="btn ghost" data-testid="add-item" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => setVenda((v) => ({ ...v, itens: [...v.itens, itemVazio()] }))}>
+          <I.plus size={12} /> Adicionar item
+        </button>
+      </div>
+      {venda.itens.map((item, n) => {
+        const p = produtos.porId(item.fk_produto);
+        const q = Math.trunc(num(item.quantidade));
+        const semSaldo = p && q > p.saldo_atual;
+        return (
+          <div className="item-op" key={item.key} data-testid={`item-${n}`}>
+            <div className="item-op-produto">
+              <SearchSelect
+                value={item.fk_produto}
+                onChange={(id) => escolherProduto(item.key, id)}
+                onQueryChange={produtos.rodar}
+                options={produtos.opcoes(item.fk_produto, (x) => x.nome_produto.trim())}
+                placeholder="Buscar produto"
+                emptyLabel="Nenhum produto encontrado."
+              />
+              {p && (
+                <div className={"hint " + (semSaldo ? "neg" : p.saldo_atual <= p.estoque_min ? "warn" : "")}>
+                  Estoque: {p.saldo_atual} un.{p.saldo_atual <= p.estoque_min ? " (abaixo do mínimo)" : ""} · custo {fmt.brl(p.custo_unitario)}
+                </div>
+              )}
+            </div>
+            <input className="item-op-qtd" type="number" min="1" step="1" aria-label="Quantidade" value={item.quantidade} onChange={(e) => setItem(item.key, "quantidade", e.target.value)} />
+            <input className="item-op-preco" inputMode="decimal" aria-label="Preço unitário" placeholder="Preço" value={item.valor_unitario} onChange={(e) => setItem(item.key, "valor_unitario", e.target.value)} />
+            <div className="item-op-sub">{fmt.brl(q * num(item.valor_unitario))}</div>
+            <button
+              className="icon-btn"
+              aria-label="Remover item"
+              disabled={venda.itens.length === 1}
+              onClick={() => setVenda((v) => ({ ...v, itens: v.itens.filter((i) => i.key !== item.key) }))}
+            >
+              <I.trash size={13} />
+            </button>
+          </div>
+        );
+      })}
+
+      <div className="grid grid-2" style={{ gap: 12, marginTop: 14 }}>
+        <Field label="Frete (R$)">
+          <input data-testid="frete" inputMode="decimal" placeholder="0,00" value={venda.valor_frete} onChange={set("valor_frete")} />
+        </Field>
+        <div />
+      </div>
+      <ResumoValores itens={contas.itens} frete={contas.frete} total={contas.total} custo={contas.custo} />
+    </Drawer>
+  );
+}

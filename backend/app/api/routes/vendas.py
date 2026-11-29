@@ -1,0 +1,102 @@
+from datetime import datetime
+from enum import Enum
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.api.analytics import vendas as analytics
+
+router = APIRouter(prefix="/api/vendas", tags=["Vendas"])
+
+
+# ─────────────────────────────────────────────
+# Schemas (Pydantic)
+# ─────────────────────────────────────────────
+
+class StatusPedido(str, Enum):
+    pendente = "Pendente"
+    confirmado = "Confirmado"
+    enviado = "Enviado"
+    entregue = "Entregue"
+    cancelado = "Cancelado"
+
+
+class ItemBody(BaseModel):
+    fk_produto: int
+    quantidade: int = Field(gt=0)
+    valor_unitario: float = Field(gt=0)
+
+
+class PedidoBody(BaseModel):
+    model_config = ConfigDict(use_enum_values=True)  # status chega como texto ("Confirmado")
+
+    fk_cliente: int
+    fk_canal_venda: int
+    fk_forma_pagamento: int
+    status_pedido: StatusPedido = StatusPedido.confirmado
+    valor_frete: float = Field(0, ge=0)
+    data_hora_pedido: Optional[datetime] = None  # vazio = agora
+    itens: list[ItemBody] = Field(min_length=1)
+
+
+class StatusBody(BaseModel):
+    status_pedido: StatusPedido
+
+
+# ─────────────────────────────────────────────
+# Opções dos campos do formulário
+# ─────────────────────────────────────────────
+
+@router.get("/opcoes/clientes")
+def opcoes_clientes(search: str = "", limit: int = Query(30, ge=1, le=100)):
+    try:
+        return analytics.opcoes_clientes(search.strip(), limit)
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
+@router.get("/opcoes/produtos")
+def opcoes_produtos(search: str = "", limit: int = Query(30, ge=1, le=100)):
+    try:
+        return analytics.opcoes_produtos(search.strip(), limit)
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
+# ─────────────────────────────────────────────
+# Pedidos
+# ─────────────────────────────────────────────
+
+@router.get("/pedidos")
+def listar_pedidos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                   status: Optional[StatusPedido] = None):
+    try:
+        return analytics.listar_pedidos(page, page_size, status.value if status else None)
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
+@router.get("/pedidos/{numero}")
+def buscar_pedido(numero: int):
+    return analytics.buscar_pedido(numero)
+
+
+@router.post("/pedidos", status_code=201)
+def criar_pedido(body: PedidoBody):
+    try:
+        return analytics.criar_pedido(body)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
+@router.put("/pedidos/{numero}/status")
+def atualizar_status(numero: int, body: StatusBody):
+    try:
+        return analytics.atualizar_status(numero, body.status_pedido.value)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, str(e))

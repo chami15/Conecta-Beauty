@@ -66,6 +66,16 @@ export const api = {
     saude: () => get("/api/inicio/saude"),
   },
 
+  // ─── Vendas (operação) ─────────────────────────────────
+  vendas: {
+    clientes: (search = "", limit = 30) => get(withQuery("/api/vendas/opcoes/clientes", { search, limit })),
+    produtos: (search = "", limit = 30) => get(withQuery("/api/vendas/opcoes/produtos", { search, limit })),
+    pedidos: (page = 1, size = 15, status) => get(withQuery("/api/vendas/pedidos", { page, page_size: size, status })),
+    pedido: (numero) => get(`/api/vendas/pedidos/${numero}`),
+    criar: (body) => post("/api/vendas/pedidos", body),
+    status: (numero, status_pedido) => put(`/api/vendas/pedidos/${numero}/status`, { status_pedido }),
+  },
+
   // ─── Administrativo ────────────────────────────────────
   admin: {
     kpis: (filters) => get(withQuery("/api/admin/kpis", filters)),

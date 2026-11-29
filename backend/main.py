@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-from app.api.routes import inicio, administrativo, financeiro, estoque, estatisticas, ml
+from app.api.routes import inicio, administrativo, financeiro, estoque, estatisticas, ml, vendas
 from utils import mongo_logger
 
 TRACEBACK_MAX_CHARS = 4000
@@ -98,6 +98,7 @@ app.include_router(financeiro.router)
 app.include_router(estoque.router)
 app.include_router(estatisticas.router)
 app.include_router(ml.router)
+app.include_router(vendas.router)
 
 
 @app.get("/health")
