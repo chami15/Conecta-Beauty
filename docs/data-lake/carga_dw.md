@@ -44,7 +44,7 @@ Dá pra rodar sem rede: `--bronze-local`, `--silver-local` e `--pasta-bronze` ap
 - **Uma transação só**: ou entra tudo, ou nada.
 - **Pedido vira linha em `fato_pedido`** e **cada item vira linha em `fato_venda`**, com número de pedido sequencial (o `numero_pedido` do banco é inteiro; o id do canal fica guardado à parte).
 - **Cria o que faltar nas dimensões**: os canais, as datas e os clientes novos. Cliente que já existe (mesmo documento válido, ou mesmo nome e telefone) é reaproveitado.
-- **Localização nunca é criada**: o cliente só recebe localização se a cidade (e o estado, quando o canal informa) já existir em `dim_localizacao`.
+- **Localização**: se o canal informa cidade e estado (Marketplace e Mercado Livre), a carga reaproveita a localização existente ou cria a que falta, com a região tirada da UF. Sem estado (Instagram e Facebook), o cliente só recebe localização se a cidade for única em `dim_localizacao`; senão fica sem, porque não dá para saber a região sem chutar.
 - **Pedido rejeitado** (com o motivo no resumo): sem data, sem valor, sem itens, forma de pagamento desconhecida, produto fora do catálogo ou total que não bate com a soma dos itens.
 - **Rodar de novo é seguro**: a tabela `financeiro.controle_carga_canais` guarda o id original de cada pedido, então o que já entrou não entra duas vezes.
 

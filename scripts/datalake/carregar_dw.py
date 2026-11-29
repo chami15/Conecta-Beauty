@@ -65,6 +65,15 @@ MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "A
 DIAS_SEMANA = {1: "Segunda-feira", 2: "Terça-feira", 3: "Quarta-feira", 4: "Quinta-feira",
                5: "Sexta-feira", 6: "Sábado", 7: "Domingo"}
 
+# Regiao de cada UF, para criar a localizacao de cliente que informa cidade e estado.
+REGIAO_POR_UF = {
+    **dict.fromkeys(["AC", "AP", "AM", "PA", "RO", "RR", "TO"], "Norte"),
+    **dict.fromkeys(["AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"], "Nordeste"),
+    **dict.fromkeys(["DF", "GO", "MT", "MS"], "Centro-Oeste"),
+    **dict.fromkeys(["ES", "MG", "RJ", "SP"], "Sudeste"),
+    **dict.fromkeys(["PR", "RS", "SC"], "Sul"),
+}
+
 STATUS_PEDIDO = "Confirmado"
 LOTE = 1000
 
@@ -157,12 +166,18 @@ def tabela_controle_existe(cur):
 
 # ---------------------------------------------------------------- validacao e mapeamento
 def localizar(dim, cidade, estado):
-    """Reaproveita uma localizacao existente. Nunca cria: sem correspondencia, o cliente fica sem localizacao."""
+    """Reaproveita uma localizacao existente. Com cidade e UF validas e sem correspondencia, marca
+    ("nova", (cidade, uf)) para ser criada na gravacao. Sem UF (Instagram e Facebook nao informam),
+    so reaproveita quando a cidade e unica: sem estado nao da para saber a regiao sem chutar."""
     cidade_n = sem_acento_minusculo(cidade or "")
     if not cidade_n:
         return None
     if estado:
-        return dim["loc_exata"].get((cidade_n, estado.strip().upper()))
+        uf = estado.strip().upper()
+        existente = dim["loc_exata"].get((cidade_n, uf))
+        if existente is None and uf in REGIAO_POR_UF:
+            return ("nova", (cidade.strip()[:100], uf))
+        return existente
     candidatas = dim["loc_por_cidade"].get(cidade_n, set())
     return next(iter(candidatas)) if len(candidatas) == 1 else None  # ambigua = nao chuta
 
@@ -236,7 +251,10 @@ def resolver_clientes(aceitos, dim):
             novos[chave] = {"nome": p.cliente[:200], "documento": documento or None,
                             "telefone": telefone[:20] or None, "fk_localizacao": loc}
             contagens["clientes novos"] += 1
-            contagens["  com localizacao" if loc else "  sem localizacao"] += 1
+            if isinstance(loc, tuple):
+                contagens["  com localizacao (cidade nova na dimensao)"] += 1
+            else:
+                contagens["  com localizacao" if loc else "  sem localizacao"] += 1
         a["cliente"] = ("novo", chave)
     return novos, contagens
 
@@ -277,6 +295,24 @@ def garantir_canais_e_formas(cur, aceitos, dim):
     return criados
 
 
+def garantir_localizacoes(cur, novos, dim):
+    """Cria as localizacoes marcadas como novas por localizar() e troca a marca pelo id."""
+    pendentes = sorted({c["fk_localizacao"][1] for c in novos.values() if isinstance(c["fk_localizacao"], tuple)})
+    if not pendentes:
+        return 0
+    execute_values(cur, """INSERT INTO geral.dim_localizacao (cidade, estado, regiao)
+                           VALUES %s ON CONFLICT (cidade, estado) DO NOTHING""",
+                   [(cidade, uf, REGIAO_POR_UF[uf]) for cidade, uf in pendentes], page_size=LOTE)
+    cur.execute("""SELECT id_localizacao, cidade, estado FROM geral.dim_localizacao
+                   WHERE (cidade, estado) IN (SELECT * FROM unnest(%s::text[], %s::text[]))""",
+                ([c for c, _ in pendentes], [u for _, u in pendentes]))
+    ids = {(cidade, estado): id_ for id_, cidade, estado in cur.fetchall()}
+    for c in novos.values():
+        if isinstance(c["fk_localizacao"], tuple):
+            c["fk_localizacao"] = ids[c["fk_localizacao"][1]]
+    return len(pendentes)
+
+
 def inserir_clientes(cur, novos):
     """Reserva os ids na sequence e insere em lote (nao depende da ordem do RETURNING)."""
     if not novos:
@@ -297,6 +333,7 @@ def gravar(cur, aceitos, novos, dim):
 
     criados = garantir_canais_e_formas(cur, aceitos, dim)
     criados["datas"] = garantir_datas(cur, {a["data"].date() for a in aceitos}, dim)
+    criados["localizacoes"] = garantir_localizacoes(cur, novos, dim)
     mapa_novos = inserir_clientes(cur, novos)
 
     cur.execute("""SELECT GREATEST(
