@@ -34,7 +34,7 @@ Pegue o arquivo que esta em docs, chamado conecta_beauty e suba para o drawio
 > **Relevância:** Identifica produtos mais vendidos, clientes mais lucrativos e canais mais eficientes em qualquer recorte de período.
 
 - 2. **atualizar_cubos_olap**
-Foi criado com o objetivo de atualizar as 4 Materialized Views: `cubo_vendas`, `cubo_estoque`, `cubo_dre` e `cubo_frete`, executando `REFRESH MATERIALIZED VIEW CONCURRENTLY` em cada uma, na ordem correta, sem bloquear leituras simultâneas.
+Foi criado com o objetivo de atualizar as 4 Materialized Views: `cubo_vendas`, `cubo_estoque`, `cubo_dre` e `cubo_frete`, executando `REFRESH MATERIALIZED VIEW` em cada uma, na ordem correta. O `CONCURRENTLY` (que não bloqueia leituras) exigiria um índice único em cada cubo, e os cubos usam ROLLUP, sem chave única; com o volume do projeto o refresh leva milissegundos.
 
 > **Relevância:** As Materialized Views são a camada OLAP do projeto — sem atualização periódica, os cubos ficam com dados desatualizados. A procedure centraliza esse refresh em uma única chamada, garantindo consistência entre todos os cubos e simplificando a manutenção operacional.
 

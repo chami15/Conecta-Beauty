@@ -409,8 +409,8 @@ def desfazer(conexao, executar):
 # ---------------------------------------------------------------- principal
 def atualizar_cubos(conexao):
     """
-    REFRESH simples dos cubos OLAP. A procedure atualizar_cubos_olap() nao serve aqui: ela usa
-    REFRESH ... CONCURRENTLY, que exige um indice unico em cada view, e hoje as views nao tem.
+    REFRESH simples de todos os cubos OLAP (as views materializadas dos schemas financeiro e
+    estoque), o mesmo que a procedure atualizar_cubos_olap() faz para os 4 cubos do projeto.
     """
     conexao.commit()  # fecha qualquer transacao aberta: o autocommit so pode mudar fora de uma
     conexao.autocommit = True

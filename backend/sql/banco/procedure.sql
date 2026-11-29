@@ -85,6 +85,9 @@ $$;
 -- =====================================================
 -- PROCEDURE 2: Atualizar Cubos OLAP
 -- Refresh de todas as Materialized Views
+-- REFRESH simples: o CONCURRENTLY exige um indice unico em cada cubo, e os cubos usam
+-- ROLLUP (linhas de subtotal com colunas nulas), sem uma chave unica. Com o volume do
+-- projeto o refresh leva milissegundos, entao o bloqueio de leitura e irrelevante.
 -- =====================================================
 
 CREATE OR REPLACE PROCEDURE atualizar_cubos_olap()
@@ -97,19 +100,19 @@ BEGIN
     RAISE NOTICE '════════════════════════════════════════════';
 
     RAISE NOTICE '[1/4] Atualizando cubo de vendas...';
-    REFRESH MATERIALIZED VIEW CONCURRENTLY financeiro.cubo_vendas;
+    REFRESH MATERIALIZED VIEW financeiro.cubo_vendas;
     RAISE NOTICE '  OK  cubo_vendas';
 
     RAISE NOTICE '[2/4] Atualizando cubo de estoque...';
-    REFRESH MATERIALIZED VIEW CONCURRENTLY estoque.cubo_estoque;
+    REFRESH MATERIALIZED VIEW estoque.cubo_estoque;
     RAISE NOTICE '  OK  cubo_estoque';
 
     RAISE NOTICE '[3/4] Atualizando cubo DRE...';
-    REFRESH MATERIALIZED VIEW CONCURRENTLY financeiro.cubo_dre;
+    REFRESH MATERIALIZED VIEW financeiro.cubo_dre;
     RAISE NOTICE '  OK  cubo_dre';
 
     RAISE NOTICE '[4/4] Atualizando cubo de frete...';
-    REFRESH MATERIALIZED VIEW CONCURRENTLY estoque.cubo_frete;
+    REFRESH MATERIALIZED VIEW estoque.cubo_frete;
     RAISE NOTICE '  OK  cubo_frete';
 
     RAISE NOTICE '';

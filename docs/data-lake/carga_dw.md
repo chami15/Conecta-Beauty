@@ -72,5 +72,5 @@ O Power BI tem conector nativo de Data Lake Gen2 e de Postgres, então dá pra l
 ## Pontos de atenção
 
 - **Cliente sem localização e produto sem categoria entram no cubo**: o `cubo_vendas` usa LEFT JOIN com `dim_localizacao` e `dim_categoria_produto`, e esses casos aparecem como `Não informada` (região, estado, cidade) e `Sem categoria`. Assim o faturamento total do cubo bate com o da `fato_venda`.
-- **A procedure `atualizar_cubos_olap()` não funciona hoje**: ela usa `REFRESH ... CONCURRENTLY`, que exige índice único em cada view. Por isso `--atualizar-cubos` faz um `REFRESH` simples.
+- **Atualização dos cubos**: `--atualizar-cubos` e a procedure `atualizar_cubos_olap()` fazem `REFRESH` simples. O `CONCURRENTLY` exigiria um índice único em cada cubo, e os cubos usam ROLLUP, sem chave única; com o volume do projeto o refresh leva milissegundos.
 - A carga muda os números do dashboard e do DRE: são pedidos novos de verdade na base. Pra testar antes, use `--limite` e depois `--desfazer`.
