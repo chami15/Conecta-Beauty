@@ -31,6 +31,7 @@ SCALER_Y_PATH = os.path.join(MODEL_DIR, "scaler_y.pkl")
 META_PATH = os.path.join(MODEL_DIR, "meta.pkl")
 
 N_LAGS = 3
+HORIZONTE_BANCO = 6  # meses à frente gravados em ml.previsao_faturamento (Power BI)
 
 
 def construir_features(serie: list[float], meses: list[int]) -> tuple[np.ndarray, np.ndarray]:
@@ -70,6 +71,38 @@ def meses_completos(rows: list[dict]) -> list[dict]:
         if ultimo.day < calendar.monthrange(ultimo.year, ultimo.month)[1]:
             rows = rows[:-1]
     return rows
+
+
+def gravar_previsao_banco(resultado: dict) -> int:
+    """Regrava ml.previsao_faturamento com o real x previsto de cada mês e os próximos meses.
+
+    Se a tabela ainda não existir (backend/sql/banco/ml.sql não aplicado), só avisa:
+    o treino continua valendo para a API.
+    """
+    from utils.db import Database
+
+    linhas = [
+        (h["ano"], h["mes"], "historico", h["faturamento_real"], h["faturamento_ajustado"], None, None)
+        for h in resultado["historico"]
+    ] + [
+        (p["ano"], p["mes"], "previsao", None, p["faturamento_previsto"], p["ic_lower"], p["ic_upper"])
+        for p in resultado["previsoes"]
+    ]
+    with Database() as db:
+        db.execute("SELECT to_regclass('ml.previsao_faturamento')")
+        if db.fetchone()[0] is None:
+            print("[AVISO] ml.previsao_faturamento não existe: rode backend/sql/banco/ml.sql. Previsão não gravada.")
+            return 0
+        db.execute("TRUNCATE ml.previsao_faturamento")
+        db.execute_values(
+            """INSERT INTO ml.previsao_faturamento
+               (ano, mes, data, tipo, faturamento_real, faturamento_previsto, ic_inferior, ic_superior)
+               SELECT v.ano, v.mes, make_date(v.ano, v.mes, 1), v.tipo, v.real, v.previsto, v.ic_inf, v.ic_sup
+               FROM (VALUES %s) AS v(ano, mes, tipo, real, previsto, ic_inf, ic_sup)""",
+            linhas,
+        )
+        db.commit()
+    return len(linhas)
 
 
 def treinar_modelo() -> dict:
@@ -141,12 +174,18 @@ def treinar_modelo() -> dict:
     }
     joblib.dump(meta, META_PATH)
 
+    # Real x previsto de cada mês e os próximos meses, no banco, para o Power BI.
+    from app.ml import predictor
+    predictor.recarregar()
+    previsoes_gravadas = gravar_previsao_banco(predictor.prever(horizonte=HORIZONTE_BANCO))
+
     return {
         "status": "ok",
         "n_amostras": len(serie),
         "mae_cv": round(float(np.mean(maes)), 2),
         "rmse_cv": round(float(np.mean(rmses)), 2),
         "iteracoes": int(modelo.n_iter_),
+        "previsoes_gravadas": previsoes_gravadas,
     }
 
 

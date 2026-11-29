@@ -11,8 +11,10 @@ Sao calculados direto das tabelas de fato (nao dos cubos OLAP), com LEFT JOIN
 onde a informacao pode faltar: venda de cliente sem localizacao entra como
 "Nao informada" em vez de sumir.
 
-Cada execucao grava um arquivo novo com timestamp, em:
-    gold/vendas/<conjunto>/<conjunto>_<timestamp>.parquet
+Cada execucao grava um arquivo novo com timestamp (historico), e substitui a copia
+do mais recente numa pasta fixa, que e a que o Power BI le:
+    gold/vendas/<conjunto>/<conjunto>_<timestamp>.parquet   historico de cada execucao
+    gold/vendas/atual/<conjunto>.parquet                    sempre o mais recente
 
 Uso (a partir da pasta backend, de onde o .env e carregado):
     cd backend && python ../scripts/datalake/gerar_gold.py
@@ -105,9 +107,12 @@ def main():
             if df.empty:
                 print(f"{nome}: sem dados, pulando.")
                 continue
+            dados = _parquet(df)
             caminho = f"{PASTA_GOLD}/{nome}/{nome}_{ts}.parquet"
-            gold.gravar(caminho, _parquet(df))
-            print(f"{nome}: {len(df)} linhas -> gold/{caminho}")
+            gold.gravar(caminho, dados)
+            # Copia fixa do mais recente: o Power BI le um arquivo por conjunto, sem somar versoes.
+            gold.gravar(f"{PASTA_GOLD}/atual/{nome}.parquet", dados)
+            print(f"{nome}: {len(df)} linhas -> gold/{caminho} (e gold/{PASTA_GOLD}/atual/{nome}.parquet)")
     finally:
         conexao.close()
 

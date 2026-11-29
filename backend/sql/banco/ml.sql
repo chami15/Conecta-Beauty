@@ -29,3 +29,21 @@ CREATE TABLE IF NOT EXISTS ml.segmento_pedido(
 );
 
 CREATE INDEX IF NOT EXISTS idx_segmento_pedido_cluster ON ml.segmento_pedido(cluster);
+
+-- Faturamento real x previsto pelo MLP, regravado a cada treino (POST /api/ml/treinar ou
+-- pipeline.py --treinar-ml). Tipo 'historico': meses passados, com o valor que o modelo previu
+-- a partir dos 3 meses anteriores; tipo 'previsao': os próximos meses. Lida pelo Power BI.
+CREATE TABLE IF NOT EXISTS ml.previsao_faturamento(
+    ano INT NOT NULL,
+    mes INT NOT NULL,
+    data DATE NOT NULL,
+    tipo VARCHAR(10) NOT NULL,
+    faturamento_real DECIMAL(14,2),
+    faturamento_previsto DECIMAL(14,2),
+    ic_inferior DECIMAL(14,2),
+    ic_superior DECIMAL(14,2),
+    treinado_em TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (ano, mes),
+
+    CONSTRAINT ck_tipo_previsao CHECK (tipo IN ('historico', 'previsao'))
+);

@@ -5,6 +5,7 @@ Roda a cadeia inteira do Data Lake com um comando, na ordem:
     2. silver -> DW       carregar_dw.py     (fato_pedido/fato_venda no Postgres + cubos OLAP)
     3. DW     -> gold     gerar_gold.py      (resumos de vendas em Parquet para o Power BI)
     4. ML (opcional)      retreina o K-Means (grava ml.segmento_pedido) e o MLP de previsao
+                          (grava ml.previsao_faturamento)
 
 Cada etapa roda o proprio script, sem mudar nada nele, e o pipeline para na primeira
 que falhar (as seguintes dependem dela). E o mesmo codigo que um agendador (ex.: Azure
@@ -39,7 +40,7 @@ print(f"K-Means: {k['n_clusters']} grupos, silhouette {k['silhouette_score']}, {
 for g in k["clusters"]:
     print(f"  {g['segmento']:<38} {g['quantidade_pedidos']:>6} pedidos  ticket medio R$ {g['ticket_medio']:,.2f}")
 m = treinar_modelo()
-print(f"MLP: {m['n_amostras']} meses, erro medio (MAE) R$ {m['mae_cv']:,.2f}")
+print(f"MLP: {m['n_amostras']} meses, erro medio (MAE) R$ {m['mae_cv']:,.2f}, {m['previsoes_gravadas']} meses em ml.previsao_faturamento")
 """
 
 
