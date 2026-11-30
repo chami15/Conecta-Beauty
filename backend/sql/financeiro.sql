@@ -44,6 +44,7 @@ SELECT
     COUNT(*) AS qtd_transacoes,
     SUM(v.valor_total) AS faturamento
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN financeiro.dim_forma_pagamento fp ON v.fk_forma_pagamento = fp.id_forma_pagamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)
@@ -209,7 +210,8 @@ WHERE tf.status_transacao IN ('Prevista', 'Confirmada')
 GROUP BY tf.tipo_transacao;
 
 --QUERY: listar_contas
--- params: tipo, situacao x6, limit, offset
+-- situacao: vencidas | hoje | semana | abertas (em aberto) ou liquidadas (pagas/recebidas = extrato).
+-- de/ate filtram a data (vencimento, ou data do pagamento depois da baixa).
 SELECT tf.id_transacao,
        tf.numero_transacao,
        tf.tipo_transacao,
@@ -218,43 +220,52 @@ SELECT tf.id_transacao,
        tf.historico,
        tf.data_hora_lancamento,
        tf.fk_forma_pagamento,
+       COALESCE(tf.categoria, CASE WHEN tf.historico LIKE 'Venda pedido #%%' THEN 'Vendas' END) AS categoria,
        fp.forma_pagamento,
        t.data AS data_pagamento,
        (CURRENT_DATE - t.data) AS dias_atraso
 FROM financeiro.fato_transacao_financeira tf
 LEFT JOIN financeiro.dim_forma_pagamento fp ON fp.id_forma_pagamento = tf.fk_forma_pagamento
 LEFT JOIN geral.dim_tempo t ON t.id_tempo = tf.fk_data_pagamento
-WHERE tf.tipo_transacao = %s
-  AND tf.status_transacao IN ('Prevista', 'Confirmada')
+WHERE tf.tipo_transacao = %(tipo)s
   AND COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
-  AND (%s = 'abertas'
-       OR (%s = 'vencidas' AND t.data < CURRENT_DATE)
-       OR (%s = 'hoje'     AND t.data = CURRENT_DATE)
-       OR (%s = 'semana'   AND t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7))
-ORDER BY CASE WHEN %s = 'vencidas' THEN t.data END DESC NULLS LAST,
+  AND (   (%(situacao)s = 'liquidadas' AND tf.status_transacao = 'Paga')
+       OR (%(situacao)s <> 'liquidadas' AND tf.status_transacao IN ('Prevista', 'Confirmada')
+           AND (%(situacao)s = 'abertas'
+                OR (%(situacao)s = 'vencidas' AND t.data < CURRENT_DATE)
+                OR (%(situacao)s = 'hoje'     AND t.data = CURRENT_DATE)
+                OR (%(situacao)s = 'semana'   AND t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7))))
+  AND (%(de)s::date IS NULL OR t.data >= %(de)s::date)
+  AND (%(ate)s::date IS NULL OR t.data <= %(ate)s::date)
+  AND (%(categoria)s = '' OR COALESCE(tf.categoria, CASE WHEN tf.historico LIKE 'Venda pedido #%%' THEN 'Vendas' END) = %(categoria)s)
+ORDER BY CASE WHEN %(situacao)s IN ('vencidas', 'liquidadas') THEN t.data END DESC NULLS LAST,
          t.data ASC NULLS LAST, tf.id_transacao DESC
-LIMIT %s OFFSET %s;
+LIMIT %(limite)s OFFSET %(offset)s;
 
 --QUERY: total_contas
 SELECT COUNT(*) AS total, COALESCE(SUM(tf.valor_total_transacao), 0) AS valor
 FROM financeiro.fato_transacao_financeira tf
 LEFT JOIN geral.dim_tempo t ON t.id_tempo = tf.fk_data_pagamento
-WHERE tf.tipo_transacao = %s
-  AND tf.status_transacao IN ('Prevista', 'Confirmada')
+WHERE tf.tipo_transacao = %(tipo)s
   AND COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
-  AND (%s = 'abertas'
-       OR (%s = 'vencidas' AND t.data < CURRENT_DATE)
-       OR (%s = 'hoje'     AND t.data = CURRENT_DATE)
-       OR (%s = 'semana'   AND t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7));
+  AND (   (%(situacao)s = 'liquidadas' AND tf.status_transacao = 'Paga')
+       OR (%(situacao)s <> 'liquidadas' AND tf.status_transacao IN ('Prevista', 'Confirmada')
+           AND (%(situacao)s = 'abertas'
+                OR (%(situacao)s = 'vencidas' AND t.data < CURRENT_DATE)
+                OR (%(situacao)s = 'hoje'     AND t.data = CURRENT_DATE)
+                OR (%(situacao)s = 'semana'   AND t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7))))
+  AND (%(de)s::date IS NULL OR t.data >= %(de)s::date)
+  AND (%(ate)s::date IS NULL OR t.data <= %(ate)s::date)
+  AND (%(categoria)s = '' OR COALESCE(tf.categoria, CASE WHEN tf.historico LIKE 'Venda pedido #%%' THEN 'Vendas' END) = %(categoria)s);
 
 --QUERY: inserir_conta
 -- Número da transação gerado aqui (o funcionário não precisa saber qual é o próximo).
 INSERT INTO financeiro.fato_transacao_financeira
     (numero_transacao, fk_data_pagamento, fk_forma_pagamento, tipo_transacao,
-     valor_total_transacao, status_transacao, historico)
+     valor_total_transacao, status_transacao, historico, categoria)
 VALUES ((SELECT COALESCE(MAX(numero_transacao), 0) + 1 FROM financeiro.fato_transacao_financeira),
         (SELECT id_tempo FROM geral.dim_tempo WHERE data = %s),
-        %s, %s, %s, 'Prevista', %s)
+        %s, %s, %s, 'Prevista', %s, %s)
 RETURNING id_transacao, numero_transacao;
 
 --QUERY: baixar_conta
@@ -271,3 +282,40 @@ UPDATE financeiro.fato_transacao_financeira
 SET status_transacao = 'Cancelada'
 WHERE id_transacao = %s AND status_transacao IN ('Prevista', 'Confirmada')
 RETURNING id_transacao;
+
+-- ===================== DRE (lucratividade) =====================
+-- Competência: venda no dia do pedido, lançamento do financeiro na data da conta.
+-- Pedido cancelado e conta cancelada ficam de fora.
+
+--QUERY: dre_vendas
+-- CMV = quantidade x custo unitário do produto (o ERP só lançou "CMV pedido #N" para parte dos pedidos).
+SELECT t.ano, t.mes,
+       SUM(v.valor_total)                     AS receita_produtos,
+       SUM(v.quantidade * pr.custo_unitario)  AS cmv
+FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'
+JOIN geral.dim_tempo t ON t.id_tempo = v.fk_tempo
+JOIN administrativo.dim_produtos pr ON pr.id_produto = v.fk_produto
+WHERE (%(ano)s::int IS NULL OR t.ano = %(ano)s::int) AND (%(mes)s::int IS NULL OR t.mes = %(mes)s::int)
+GROUP BY t.ano, t.mes;
+
+--QUERY: dre_frete
+SELECT t.ano, t.mes, SUM(COALESCE(p.valor_frete, 0)) AS frete
+FROM financeiro.fato_pedido p
+JOIN geral.dim_tempo t ON t.id_tempo = p.fk_tempo
+WHERE p.status_pedido <> 'Cancelado'
+  AND (%(ano)s::int IS NULL OR t.ano = %(ano)s::int) AND (%(mes)s::int IS NULL OR t.mes = %(mes)s::int)
+GROUP BY t.ano, t.mes;
+
+--QUERY: dre_lancamentos
+-- Contas lançadas pelo financeiro (não as automáticas das vendas), por categoria.
+SELECT t.ano, t.mes, tf.tipo_transacao,
+       COALESCE(tf.categoria, CASE tf.tipo_transacao WHEN 'Credito' THEN 'Outras receitas' ELSE 'Outras despesas' END) AS categoria,
+       SUM(tf.valor_total_transacao) AS valor
+FROM financeiro.fato_transacao_financeira tf
+JOIN geral.dim_tempo t ON t.id_tempo = tf.fk_data_pagamento
+WHERE tf.status_transacao <> 'Cancelada'
+  AND COALESCE(tf.historico, '') NOT LIKE 'Venda pedido #%%'
+  AND COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
+  AND (%(ano)s::int IS NULL OR t.ano = %(ano)s::int) AND (%(mes)s::int IS NULL OR t.mes = %(mes)s::int)
+GROUP BY t.ano, t.mes, tf.tipo_transacao, 4;

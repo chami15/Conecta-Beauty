@@ -83,10 +83,19 @@ def fmt_cliente(r: dict) -> dict:
     }
 
 
-def listar_clientes(page: int = 1, page_size: int = 20) -> dict:
-    offset = (page - 1) * page_size
-    rows = executar_query("administrativo:listar_clientes", params=(page_size, offset))
-    total = executar_query("administrativo:total_clientes")
+def _filtros(busca: str, estado: str, ativo: str) -> dict:
+    busca = (busca or "").strip()
+    return {"busca": busca, "like": f"%{busca}%", "estado": (estado or "").strip().upper(), "ativo": ativo or ""}
+
+
+def listar_estados() -> list:
+    return [r["estado"] for r in executar_query("administrativo:listar_estados")]
+
+
+def listar_clientes(page: int = 1, page_size: int = 20, busca: str = "", estado: str = "", ativo: str = "") -> dict:
+    filtros = _filtros(busca, estado, ativo)
+    rows = executar_query("administrativo:listar_clientes", params={**filtros, "limite": page_size, "offset": (page - 1) * page_size})
+    total = executar_query("administrativo:total_clientes", params=filtros)
     return {
         "data": [fmt_cliente(r) for r in rows],
         "total": int(total[0]["total"]) if total else 0,
@@ -155,10 +164,10 @@ def fmt_produto(r: dict) -> dict:
     }
 
 
-def listar_produtos(page: int = 1, page_size: int = 20) -> dict:
-    offset = (page - 1) * page_size
-    rows = executar_query("administrativo:listar_produtos", params=(page_size, offset))
-    total = executar_query("administrativo:total_produtos")
+def listar_produtos(page: int = 1, page_size: int = 20, busca: str = "", estado: str = "", ativo: str = "") -> dict:
+    filtros = _filtros(busca, estado, ativo)
+    rows = executar_query("administrativo:listar_produtos", params={**filtros, "limite": page_size, "offset": (page - 1) * page_size})
+    total = executar_query("administrativo:total_produtos", params=filtros)
     return {
         "data": [fmt_produto(r) for r in rows],
         "total": int(total[0]["total"]) if total else 0,
@@ -241,10 +250,10 @@ def fmt_fornecedor(r: dict) -> dict:
     }
 
 
-def listar_fornecedores(page: int = 1, page_size: int = 20) -> dict:
-    offset = (page - 1) * page_size
-    rows = executar_query("administrativo:listar_fornecedores", params=(page_size, offset))
-    total = executar_query("administrativo:total_fornecedores")
+def listar_fornecedores(page: int = 1, page_size: int = 20, busca: str = "", estado: str = "", ativo: str = "") -> dict:
+    filtros = _filtros(busca, estado, ativo)
+    rows = executar_query("administrativo:listar_fornecedores", params={**filtros, "limite": page_size, "offset": (page - 1) * page_size})
+    total = executar_query("administrativo:total_fornecedores", params=filtros)
     return {
         "data": [fmt_fornecedor(r) for r in rows],
         "total": int(total[0]["total"]) if total else 0,

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { I } from "../components/icons";
 import {
-  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, ErrorCard, Pagination, useApi, fmt, parseNum,
+  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, ErrorCard, AvisoSucesso, Pagination, useApi, fmt, parseNum,
 } from "../components/ui";
 import { api } from "../api";
 import "../css/Vendas.css";
@@ -97,13 +97,7 @@ export default function Vendas() {
         </div>
 
         {aviso?.erro && <ErrorCard erro={aviso.erro} onClose={() => setAviso(null)} />}
-        {aviso && !aviso.erro && (
-          <div className={"aviso-op " + aviso.tom} role="status">
-            {aviso.tom === "pos" ? <I.check size={14} /> : <I.alert size={14} />}
-            <span>{aviso.texto}</span>
-            <button className="icon-btn" style={{ width: 22, height: 22, marginLeft: "auto" }} onClick={() => setAviso(null)}><I.close size={12} /></button>
-          </div>
-        )}
+        {aviso && !aviso.erro && <AvisoSucesso texto={aviso.texto} onClose={() => setAviso(null)} />}
 
         <div className="grid grid-4" style={{ marginBottom: 16 }}>
           <Card compact><KPI label="Pedidos em aberto" value={fmt.int(emAberto)} footnote="pendentes + confirmados + enviados" /></Card>

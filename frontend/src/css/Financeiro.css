@@ -11,3 +11,9 @@
 .card-botao.ativo { border-top-color: var(--accent); background: var(--accent-bg); }
 .card-botao:focus-visible { outline: 3px solid var(--accent-bg); }
 .seg-contas { display: inline-flex; gap: 4px; }
+.filtro-campo { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 600; color: var(--fg-3); text-transform: uppercase; letter-spacing: 0.03em; }
+.filtro-campo input, .filtro-campo select {
+  padding: 6px 9px; border: 1px solid var(--line-2); border-radius: var(--r); font-size: 12px;
+  background: transparent; color: var(--fg); text-transform: none; letter-spacing: 0; min-width: 150px;
+}
+.filtro-campo select option { background: var(--bg-2); color: #fff; }

@@ -1,1 +1,8 @@
 /* ── Conecta Beauty ERP · Tela Estoque ── */
+
+/* Painel operacional */
+.select-problema {
+  padding: 4px 8px; font-size: 11px; border-radius: var(--r); border: 1px solid var(--line-2);
+  background: transparent; color: var(--fg-3); cursor: pointer;
+}
+.select-problema option { background: var(--bg-2); color: #fff; }

@@ -1,4 +1,6 @@
 from psycopg2 import errors
+from datetime import date
+
 from fastapi import HTTPException
 from utils.query_executor import executar_query
 from utils.tempo import garantir_datas
@@ -61,6 +63,11 @@ def get_skus_ponto_critico() -> list:
             "estoque_min": r["estoque_min"],
             "saldo_atual": int(r["saldo_atual"]),
             "diferenca": int(r["diferenca"]),
+            "estoque_max": r["estoque_max"],
+            "custo_unitario": float(r["custo_unitario"] or 0),
+            "id_fornecedor": r["id_fornecedor"],
+            "nome_fornecedor": r["nome_fornecedor"],
+            "sugestao_compra": int(r["sugestao_compra"]),
         }
         for r in rows
     ]
@@ -366,3 +373,50 @@ def deletar_transportadora(id: int) -> dict:
         raise
     except errors.ForeignKeyViolation:
         raise HTTPException(409, "Não é possível excluir: transportadora possui fretes vinculados")
+
+
+
+# ─────────────────────────────────────────────
+# Operação: fretes em andamento
+# ─────────────────────────────────────────────
+
+# Status seguintes de cada frete (os três últimos encerram o frete).
+FLUXO_FRETE = {
+    "Aguardando": ["Coletado", "Extraviado"],
+    "Coletado": ["Em Trânsito", "Extraviado"],
+    "Em Trânsito": ["Entregue", "Devolvido", "Extraviado"],
+}
+FINAIS = {"Entregue", "Devolvido", "Extraviado"}
+
+
+def fretes_em_andamento(page: int, page_size: int) -> dict:
+    rows = executar_query("estoque:fretes_em_andamento", params={"limite": page_size, "offset": (page - 1) * page_size})
+    resumo = executar_query("estoque:resumo_fretes_em_andamento")[0]
+    return {
+        "data": [{
+            "id": r["id_frete"], "numero_pedido": r["numero_pedido"], "status_frete": r["status_frete"],
+            "transportadora": r["nome_transportadora"],
+            "destino": f"{r['cidade_destino']}/{r['estado_destino']}" if r["cidade_destino"] else "—",
+            "data_envio": str(r["data_envio"]) if r["data_envio"] else None,
+            "previsao_entrega": str(r["previsao_entrega"]) if r["previsao_entrega"] else None,
+            "dias_atraso": int(r["dias_atraso"] or 0),
+            "valor_frete": float(r["valor_frete"] or 0),
+            "proximos_status": FLUXO_FRETE.get(r["status_frete"], []),
+        } for r in rows],
+        "total": int(resumo["total"]), "atrasados": int(resumo["atrasados"]),
+        "page": page, "page_size": page_size,
+    }
+
+
+def mudar_status_frete(id: int, novo: str, avaria=None) -> dict:
+    atual = executar_query("estoque:frete_status_atual", params=(id,))
+    if not atual:
+        raise HTTPException(404, "Frete não encontrado")
+    status = atual[0]["status_frete"]
+    permitidos = FLUXO_FRETE.get(status, [])
+    if novo not in permitidos:
+        raise HTTPException(409, f"O frete está '{status}': pode ir para {', '.join(permitidos) or 'nenhum (já foi concluído)'}.")
+    garantir_datas(date.today())
+    executar_query("estoque:mudar_status_frete", returning=True,
+                   params={"status": novo, "avaria": avaria, "final": novo in FINAIS, "id": id})
+    return buscar_frete(id)

@@ -46,7 +46,8 @@ class TransacaoBody(BaseModel):
 
 
 class FormaPagamentoBody(BaseModel):
-    forma_pagamento: FormaPagamentoEnum
+    # Texto livre (ex.: Crediário). Precisa da migracao_v3.sql no banco que já existia.
+    forma_pagamento: str = Field(min_length=2, max_length=50)
 
 
 # ─────────────────────────────────────────────
@@ -87,6 +88,7 @@ class TipoConta(str, Enum):
 
 
 class SituacaoConta(str, Enum):
+    liquidadas = "liquidadas"  # pagas / recebidas (extrato)
     vencidas = "vencidas"
     hoje = "hoje"
     semana = "semana"
@@ -99,6 +101,7 @@ class ContaBody(BaseModel):
     valor: float = Field(gt=0)
     vencimento: date
     fk_forma_pagamento: Optional[int] = None
+    categoria: Optional[str] = None  # vazio = "Outras despesas" / "Outras receitas"
 
 
 class BaixaBody(BaseModel):
@@ -114,11 +117,27 @@ def contas_resumo():
         raise traduzir_erro(e)
 
 
+@router.get("/contas/categorias")
+def contas_categorias():
+    return analytics.CATEGORIAS
+
+
+@router.get("/dre")
+def dre(ano: int | None = Query(None), mes: int | None = Query(None, ge=1, le=12)):
+    try:
+        return analytics.get_dre(ano=ano, mes=mes)
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
 @router.get("/contas")
 def listar_contas(tipo: TipoConta = TipoConta.receber, situacao: SituacaoConta = SituacaoConta.vencidas,
-                  page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+                  page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                  de: Optional[date] = None, ate: Optional[date] = None, categoria: str = ""):
+    if de and ate and de > ate:
+        raise HTTPException(422, "A data inicial do filtro é depois da data final. Inverta as datas.")
     try:
-        return analytics.listar_contas(tipo.value, situacao.value, page, page_size)
+        return analytics.listar_contas(tipo.value, situacao.value, page, page_size, de, ate, categoria)
     except Exception as e:
         raise traduzir_erro(e)
 

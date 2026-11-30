@@ -80,11 +80,15 @@ O frontend é a ferramenta do dia a dia dos funcionários; as análises para a g
   venda sem saldo), receita "Venda pedido #N" e custo "CMV pedido #N" em `fato_transacao_financeira`.
   Entregar marca a receita como paga; cancelar devolve os itens ao estoque e cancela as transações.
   API: `/api/vendas` (consultas em `backend/sql/pedidos.sql`).
-- **Financeiro:** contas a receber e a pagar (vencidas, vencem hoje, próximos 7 dias), cadastro de
-  conta, baixa (recebido/pago) e cancelamento. O CMV das vendas não entra como conta a pagar.
-  API: `/api/financeiro/contas`.
-- **Administrativo e Estoque:** cadastros (clientes, produtos, fornecedores, canais, movimentações,
-  fretes, transportadoras).
+- **Financeiro:** contas a receber e a pagar (vencidas, hoje, próximos 7 dias, em aberto) e o extrato
+  do que foi pago/recebido, com filtro de data e categoria. As despesas (folha, impostos, aluguel,
+  provisões...) são lançadas em Contas a pagar com categoria e alimentam o **DRE** (receita, CMV, lucro
+  bruto, despesas e resultado, mês a mês). API: `/api/financeiro/contas` e `/api/financeiro/dre`.
+- **Administrativo:** cadastros de clientes, produtos, fornecedores, canais e formas de pagamento,
+  com busca e filtros feitos no banco.
+- **Estoque:** painel do dia com os produtos a repor (entrada de compra em um clique) e as entregas em
+  andamento (avançar status do frete); cadastros de movimentações, fretes e transportadoras no menu.
+- **Faturamento:** pedido cancelado não conta como faturamento em nenhuma tela, nos cubos nem na gold.
 - **Erros:** o backend traduz erros do banco em mensagens claras (`backend/utils/erros.py`) e a tela mostra
   um cartão com o que aconteceu e o que fazer (401, 403, 404, 409, 422, 500, 503, sem conexão...).
 - **Power BI em dia:** depois de cada venda, mudança de status ou baixa de conta, a API atualiza os
@@ -110,6 +114,12 @@ backend/sql/banco/trigger.sql
 backend/sql/banco/procedure.sql
 backend/sql/banco/ml.sql
 ```
+
+Banco que já existia antes da versão 3 (ex.: o do Azure): rode também `backend/sql/banco/migracao_v3.sql`
+uma vez (formas de pagamento livres, categoria das contas e `cubo_vendas` sem pedidos cancelados).
+
+Para fechar os pedidos e as receitas antigos (antes de 2026) que o ERP gerado deixou em aberto:
+`python scripts/seed/fechar_historico.py` (só mostra), depois `--executar`; `--desfazer` volta tudo.
 
 ### Variáveis de ambiente
 Copie o arquivo de exemplo e preencha com as credenciais do banco:

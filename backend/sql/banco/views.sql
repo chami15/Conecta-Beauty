@@ -40,6 +40,7 @@ SELECT
     SUM(v.quantidade) / NULLIF(COUNT(DISTINCT v.numero_pedido), 0) AS itens_por_pedido
 
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 JOIN administrativo.dim_produtos p ON v.fk_produto = p.id_produto
 LEFT JOIN administrativo.dim_categoria_produto cat ON p.id_categoria = cat.id_categoria

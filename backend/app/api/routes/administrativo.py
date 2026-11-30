@@ -168,10 +168,19 @@ def atualizar_cubos_olap():
 # CRUD — Clientes
 # ─────────────────────────────────────────────
 
-@router.get("/clientes")
-def listar_clientes(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+@router.get("/estados")
+def listar_estados():
     try:
-        return analytics.listar_clientes(page, page_size)
+        return analytics.listar_estados()
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.get("/clientes")
+def listar_clientes(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                 search: str = "", estado: str = ""):
+    try:
+        return analytics.listar_clientes(page, page_size, busca=search, estado=estado)
     except Exception as e:
         raise traduzir_erro(e)
 
@@ -204,9 +213,10 @@ def deletar_cliente(id: int):
 # ─────────────────────────────────────────────
 
 @router.get("/produtos")
-def listar_produtos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+def listar_produtos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                 search: str = "", ativo: str = Query("", pattern="^(|ativos|inativos)$")):
     try:
-        return analytics.listar_produtos(page, page_size)
+        return analytics.listar_produtos(page, page_size, busca=search, ativo=ativo)
     except Exception as e:
         raise traduzir_erro(e)
 
@@ -239,9 +249,10 @@ def deletar_produto(id: int):
 # ─────────────────────────────────────────────
 
 @router.get("/fornecedores")
-def listar_fornecedores(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+def listar_fornecedores(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                 search: str = "", estado: str = ""):
     try:
-        return analytics.listar_fornecedores(page, page_size)
+        return analytics.listar_fornecedores(page, page_size, busca=search, estado=estado)
     except Exception as e:
         raise traduzir_erro(e)
 

@@ -48,6 +48,7 @@ CONJUNTOS = {
                SUM(v.valor_total)::float8 AS faturamento,
                (SUM(v.valor_total) / NULLIF(COUNT(DISTINCT v.numero_pedido), 0))::float8 AS ticket_medio
         FROM financeiro.fato_venda v
+        JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
         JOIN geral.dim_tempo t ON t.id_tempo = v.fk_tempo
         JOIN administrativo.dim_canal_venda cv ON cv.id_canal_venda = v.fk_canal_venda
         GROUP BY t.ano, t.mes, t.nome_mes, cv.canal_venda, cv.tipo_canal
@@ -59,6 +60,7 @@ CONJUNTOS = {
                SUM(v.quantidade)::int AS qtd_vendida,
                SUM(v.valor_total)::float8 AS faturamento
         FROM financeiro.fato_venda v
+        JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
         JOIN geral.dim_tempo t ON t.id_tempo = v.fk_tempo
         JOIN administrativo.dim_produtos p ON p.id_produto = v.fk_produto
         LEFT JOIN administrativo.dim_categoria_produto cat ON cat.id_categoria = p.id_categoria
@@ -72,6 +74,7 @@ CONJUNTOS = {
                COUNT(DISTINCT v.numero_pedido)::int AS qtd_pedidos,
                SUM(v.valor_total)::float8 AS faturamento
         FROM financeiro.fato_venda v
+        JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
         JOIN geral.dim_tempo t ON t.id_tempo = v.fk_tempo
         JOIN administrativo.dim_clientes c ON c.id_cliente = v.fk_cliente
         LEFT JOIN geral.dim_localizacao loc ON loc.id_localizacao = c.fk_localizacao

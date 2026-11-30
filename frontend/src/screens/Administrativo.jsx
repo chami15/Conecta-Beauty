@@ -72,6 +72,8 @@ export default function Administrativo() {
         if (body.id_fornecedor) body.id_fornecedor = parseInt(body.id_fornecedor) || null;
       } else if (route === "fornecedores") {
         if (body.id_localizacao) body.id_localizacao = parseInt(body.id_localizacao) || null;
+      } else if (route === "formas") {
+        body = { forma_pagamento: (body.forma_pagamento ?? "").trim() };
       } else if (route === "canais") {
         body.ativo = body.ativo !== "false" && body.ativo !== false;
         if (!body.tipo_canal) body.tipo_canal = "Online";
@@ -121,15 +123,17 @@ export default function Administrativo() {
     { id: "produtos", label: "Produtos", icon: <I.box size={15} /> },
     { id: "fornecedores", label: "Fornecedores", icon: <I.truck size={15} /> },
     { id: "canais", label: "Canais de venda", icon: <I.store size={15} /> },
+    { id: "formas", label: "Formas de pagamento", icon: <I.coins size={15} /> },
   ];
 
-  const titleMap = { clientes: "Clientes", produtos: "Produtos", fornecedores: "Fornecedores", canais: "Canais de venda" };
+  const titleMap = { clientes: "Clientes", produtos: "Produtos", fornecedores: "Fornecedores", canais: "Canais de venda", formas: "Formas de pagamento" };
 
   const drawerTitle = {
     clientes: drawerMode === "edit" ? "Editar cliente" : "Novo cliente",
     produtos: drawerMode === "edit" ? "Editar produto" : "Novo produto",
     fornecedores: drawerMode === "edit" ? "Editar fornecedor" : "Novo fornecedor",
     canais: drawerMode === "edit" ? "Editar canal" : "Novo canal",
+    formas: drawerMode === "edit" ? "Editar forma de pagamento" : "Nova forma de pagamento",
   }[route] || "Registro";
 
   return (
@@ -187,31 +191,36 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
     setFilters({});
   }, [entity]);
 
-  const queryPage = search ? 1 : page;
-  const querySize = search ? 100 : 20;
+  // Busca e filtros vão para o banco (antes filtravam só os 20 registros da página).
+  const [busca, setBusca] = useState("");
+  useEffect(() => { const t = setTimeout(() => setBusca(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  useEffect(() => { onPage(1); }, [busca, filters.estado, filters.ativo]);
+  const listaPequena = entity === "canais" || entity === "formas";  // poucas linhas: filtra na tela
 
-  const { data, loading, error } = useApi(
-    () => entity === "canais" ? api.admin.canais.list() : api.admin[entity]?.list(queryPage, querySize),
-    [entity, queryPage, querySize, reload]
+  const { data, loading, error, reload: recarregar } = useApi(
+    () => listaPequena
+      ? api.admin[entity].list()
+      : api.admin[entity].list(page, 20, { search: busca, estado: filters.estado, ativo: filters.ativo }),
+    [entity, page, busca, filters.estado, filters.ativo, reload]
   );
+  const estados = useApi(() => api.admin.estados(), []);
 
   const rawRows = Array.isArray(data) ? data : (data?.items ?? data?.data ?? []);
 
   const rows = useMemo(() => {
-    const q = search.toLowerCase();
+    if (!listaPequena) return rawRows;
+    const q = busca.toLowerCase();
     return rawRows.filter((r) => {
       if (q && !JSON.stringify(r).toLowerCase().includes(q)) return false;
-      if ((entity === "clientes" || entity === "fornecedores") && filters.estado && r.estado !== filters.estado) return false;
-      if ((entity === "produtos" || entity === "canais") && filters.ativo) {
-        const ativo = Boolean(r.ativo);
-        if (filters.ativo === "ativos" && !ativo) return false;
-        if (filters.ativo === "inativos" && ativo) return false;
+      if (entity === "canais" && filters.ativo) {
+        if (filters.ativo === "ativos" && !r.ativo) return false;
+        if (filters.ativo === "inativos" && r.ativo) return false;
       }
       return true;
     }).sort((a, b) => Number(b.id ?? 0) - Number(a.id ?? 0));
-  }, [rawRows, search, entity, filters]);
+  }, [rawRows, busca, entity, filters, listaPequena]);
 
-  const total = search ? rows.length : (data?.total ?? rawRows.length);
+  const total = listaPequena ? rows.length : (data?.total ?? rawRows.length);
   const hasActiveFilters = Object.values(filters).some(Boolean);
 
   const cols = useMemo(() => {
@@ -252,6 +261,16 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
       )},
       { key: "telefone", label: "Telefone", render: (r) => <span className="mono" style={{ color: "var(--fg-3)", fontSize: 12 }}>{r.telefone ?? "—"}</span> },
     ];
+    if (entity === "formas") return [
+      { key: "forma_pagamento", label: "Forma de pagamento", render: (r) => (
+        <div className="row" style={{ gap: 10 }}>
+          <span style={{ width: 30, height: 30, borderRadius: 6, background: "var(--bg-1)", border: "1px solid var(--line)", display: "grid", placeItems: "center" }}>
+            <I.coins size={14} style={{ color: "var(--fg-2)" }} />
+          </span>
+          <span style={{ color: "var(--fg)" }}>{r.forma_pagamento}</span>
+        </div>
+      )},
+    ];
     return [
       { key: "nome", label: "Canal de venda", render: (r) => (
         <div className="row" style={{ gap: 10 }}>
@@ -271,19 +290,20 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
   }, [entity]);
 
   const filterContent = useMemo(() => {
-    const estados = [...new Set(rawRows.map((row) => row.estado).filter(Boolean))].sort();
 
     if (entity === "clientes" || entity === "fornecedores") {
       return (
         <Field label="Estado">
           <select value={filters.estado ?? ""} onChange={(e) => setFilters((prev) => ({ ...prev, estado: e.target.value }))}>
             <option value="">Todos</option>
-            {estados.map((estado) => <option key={estado} value={estado}>{estado}</option>)}
+            {(estados.data || []).map((estado) => <option key={estado} value={estado}>{estado}</option>)}
+            <option value="NI">Sem estado informado</option>
           </select>
         </Field>
       );
     }
 
+    if (entity === "formas") return null;
     if (entity === "produtos" || entity === "canais") {
       return (
         <Field label="Status">
@@ -297,13 +317,14 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
     }
 
     return null;
-  }, [entity, filters, rawRows]);
+  }, [entity, filters, estados.data]);
 
   return (
     <Card flush>
       <div style={{ padding: 16 }}>
         <CrudToolbar
-          searchPlaceholder={`Buscar em ${entity}...`}
+          searchPlaceholder={{ clientes: "Buscar por nome, documento, telefone ou cidade", produtos: "Buscar por produto, categoria ou fornecedor",
+            fornecedores: "Buscar por nome, CNPJ ou cidade", canais: "Buscar canal", formas: "Buscar forma de pagamento" }[entity]}
           onSearch={setSearch}
           selectedCount={selected.size}
           onAdd={onAdd}
@@ -323,7 +344,7 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
                 else setSelected(new Set(rows.map((r) => r.id)));
               }}
             />
-            {!search && <Pagination page={page} total={total} pageSize={20} onPage={onPage} />}
+            {!listaPequena && <Pagination page={page} total={total} pageSize={20} onPage={onPage} />}
           </>
         )}
       </div>
@@ -429,6 +450,11 @@ function AdminForm({ entity, data = {}, onChange }) {
       </Field>
       <Field label="Endereço completo"><textarea rows={2} value={data.endereco_completo ?? ""} onChange={set("endereco_completo")} /></Field>
     </>
+  );
+  if (entity === "formas") return (
+    <Field label="Nome da forma de pagamento" hint="Ex.: Crediário, Vale-presente. Não pode repetir uma que já existe.">
+      <input value={data.forma_pagamento ?? ""} onChange={set("forma_pagamento")} placeholder="Ex.: Crediário" />
+    </Field>
   );
   return (
     <>

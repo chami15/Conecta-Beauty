@@ -70,9 +70,16 @@ SELECT
     p.id_produto,
     p.nome_produto,
     p.estoque_min,
+    p.estoque_max,
+    p.custo_unitario,
+    p.id_fornecedor,
+    f.nome_fornecedor,
     COALESCE(m.saldo_atual, 0) AS saldo_atual,
-    COALESCE(m.saldo_atual, 0) - p.estoque_min AS diferenca
+    COALESCE(m.saldo_atual, 0) - p.estoque_min AS diferenca,
+    -- quanto comprar para voltar ao estoque máximo (sem máximo cadastrado: 3x o mínimo)
+    GREATEST(COALESCE(p.estoque_max, p.estoque_min * 3) - COALESCE(m.saldo_atual, 0), 1) AS sugestao_compra
 FROM administrativo.dim_produtos p
+LEFT JOIN administrativo.dim_fornecedor f ON f.id_fornecedor = p.id_fornecedor
 LEFT JOIN (
     SELECT DISTINCT ON (fk_produto) fk_produto, saldo_atual
     FROM estoque.fato_movimentacao_estoque
@@ -347,3 +354,50 @@ RETURNING id_transportadora;
 
 --QUERY: deletar_transportadora
 DELETE FROM estoque.dim_transportadora WHERE id_transportadora = %s RETURNING id_transportadora;
+
+-- ===================== OPERAÇÃO: fretes em andamento =====================
+
+--QUERY: fretes_em_andamento
+-- Fretes ainda não concluídos, com a data prevista de entrega (envio + prazo) e o atraso.
+SELECT fr.id_frete, fr.numero_pedido, fr.status_frete,
+       tr.nome_transportadora,
+       ld.cidade AS cidade_destino, ld.estado AS estado_destino,
+       te.data AS data_envio,
+       te.data + COALESCE(fr.prazo_entrega_dias, 0) AS previsao_entrega,
+       GREATEST(CURRENT_DATE - (te.data + COALESCE(fr.prazo_entrega_dias, 0)), 0) AS dias_atraso,
+       fr.valor_frete
+FROM estoque.fato_pedido_frete fr
+JOIN estoque.dim_transportadora tr ON tr.id_transportadora = fr.fk_transportadora
+LEFT JOIN geral.dim_localizacao ld ON ld.id_localizacao = fr.fk_localizacao_destino
+LEFT JOIN geral.dim_tempo te ON te.id_tempo = fr.fk_tempo_envio
+WHERE fr.status_frete IN ('Aguardando', 'Coletado', 'Em Trânsito')
+ORDER BY previsao_entrega ASC NULLS LAST, fr.id_frete
+LIMIT %(limite)s OFFSET %(offset)s;
+
+--QUERY: resumo_fretes_em_andamento
+SELECT COUNT(*) AS total,
+       COUNT(*) FILTER (WHERE te.data + COALESCE(fr.prazo_entrega_dias, 0) < CURRENT_DATE) AS atrasados
+FROM estoque.fato_pedido_frete fr
+LEFT JOIN geral.dim_tempo te ON te.id_tempo = fr.fk_tempo_envio
+WHERE fr.status_frete IN ('Aguardando', 'Coletado', 'Em Trânsito');
+
+--QUERY: frete_status_atual
+SELECT fr.status_frete, te.data AS data_envio, fr.prazo_entrega_dias
+FROM estoque.fato_pedido_frete fr
+LEFT JOIN geral.dim_tempo te ON te.id_tempo = fr.fk_tempo_envio
+WHERE fr.id_frete = %s;
+
+--QUERY: mudar_status_frete
+-- Ao concluir (Entregue/Devolvido/Extraviado) grava a data e calcula o atraso em relação ao prazo.
+UPDATE estoque.fato_pedido_frete fr
+SET status_frete = %(status)s,
+    houve_avaria = COALESCE(%(avaria)s, fr.houve_avaria),
+    data_hora_entrega = CASE WHEN %(final)s THEN NOW()::timestamp(0) ELSE fr.data_hora_entrega END,
+    fk_tempo_entrega = CASE WHEN %(final)s THEN (SELECT id_tempo FROM geral.dim_tempo WHERE data = CURRENT_DATE)
+                            ELSE fr.fk_tempo_entrega END,
+    dias_atraso = CASE WHEN %(final)s THEN GREATEST(CURRENT_DATE - (
+                         (SELECT data FROM geral.dim_tempo WHERE id_tempo = fr.fk_tempo_envio)
+                         + COALESCE(fr.prazo_entrega_dias, 0)), 0)
+                       ELSE fr.dias_atraso END
+WHERE fr.id_frete = %(id)s
+RETURNING fr.id_frete, fr.status_frete;

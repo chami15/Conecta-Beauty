@@ -1,6 +1,7 @@
 --QUERY: total_faturamento
-SELECT COALESCE(SUM(valor_total), 0) AS total_faturamento
+SELECT COALESCE(SUM(v.valor_total), 0) AS total_faturamento
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)
   AND (%s IS NULL OR t.mes = %s);
@@ -18,13 +19,15 @@ SELECT COALESCE(
     0
 ) AS ticket_medio
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)
   AND (%s IS NULL OR t.mes = %s);
 
 --QUERY: clientes_ativos
-SELECT COUNT(DISTINCT fk_cliente) AS clientes_ativos
+SELECT COUNT(DISTINCT v.fk_cliente) AS clientes_ativos
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)
   AND (%s IS NULL OR t.mes = %s);
@@ -35,6 +38,7 @@ SELECT
     COALESCE(SUM(v.valor_total), 0) AS faturamento
 FROM geral.dim_tempo t
 JOIN financeiro.fato_venda v ON v.fk_tempo = t.id_tempo
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 WHERE (%s IS NULL OR t.ano = %s)
   AND (%s IS NULL OR t.mes = %s)
 GROUP BY t.data
@@ -57,6 +61,7 @@ SELECT
     SUM(v.quantidade) AS qtd_vendida,
     SUM(v.valor_total) AS faturamento
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN administrativo.dim_produtos p ON v.fk_produto = p.id_produto
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)
@@ -73,6 +78,7 @@ SELECT
                 AND CURRENT_DATE - INTERVAL '31 days'
                 THEN v.valor_total ELSE 0 END), 0) AS faturamento_anterior
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo;
 
 --QUERY: saude_margem

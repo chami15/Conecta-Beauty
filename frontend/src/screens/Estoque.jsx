@@ -1,23 +1,19 @@
 import { useState, useEffect, useMemo } from "react";
 import { I } from "../components/icons";
 import {
-  Card, KPI, ManageDropdown, AnalysisFilter, CrudToolbar, DataTable,
-  Drawer, Field, ErrorCard, Insight, Heatmap, SearchSelect,
-  useApi, LoadingState, ErrorState, Pagination, StarRating, StockLevel, fmt,
- lerNumero,
+  Card, ManageDropdown, CrudToolbar, DataTable, Drawer, Field, ErrorCard, SearchSelect,
+  useApi, LoadingState, ErrorState, Pagination, StockLevel, fmt, lerNumero,
 } from "../components/ui";
-import { MovimentacoesChart } from "../components/ChartComponents";
 import { api } from "../api";
-import { YEAR_OPTIONS, createAnalysisFilter, formatAnalysisWindow, toApiTimeParams } from "../utils/time";
 import "../css/Estoque.css";
+import EstoqueOperacional from "./EstoqueOperacional";
 
 export default function Estoque({ dateFrom, dateTo }) {
-  const [route, setRoute] = useState("dashboard");
+  const [route, setRoute] = useState("painel");
   const [selected, setSelected] = useState(new Set());
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState("create");
   const [drawerRow, setDrawerRow] = useState(null);
-  const [filter, setFilter] = useState(createAnalysisFilter(String(YEAR_OPTIONS[0] ?? "")));
   const [page, setPage] = useState(1);
   const [formData, setFormData] = useState({});
   const [crudReload, setCrudReload] = useState(0);
@@ -145,7 +141,7 @@ export default function Estoque({ dateFrom, dateTo }) {
   };
 
   const sideItems = [
-    { id: "dashboard", label: "Dashboard", icon: <I.chart size={15} /> },
+    { id: "painel", label: "Painel do dia", icon: <I.chart size={15} /> },
     { section: "Gerenciar" },
     { id: "produtos", label: "Produtos em Estoque", icon: <I.box size={15} /> },
     { id: "movimentacoes", label: "Movimentações", icon: <I.layers size={15} /> },
@@ -154,7 +150,7 @@ export default function Estoque({ dateFrom, dateTo }) {
   ];
 
   const titleMap = {
-    dashboard: "Visão de estoque", produtos: "Produtos em Estoque",
+    painel: "Painel do estoque", produtos: "Produtos em Estoque",
     movimentacoes: "Movimentações", fretes: "Fretes", transportadoras: "Transportadoras",
   };
 
@@ -174,17 +170,16 @@ export default function Estoque({ dateFrom, dateTo }) {
             <div className="screen-title">{titleMap[route]}</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            {route !== "dashboard" && (
-              <button className="btn ghost" onClick={() => setRoute("dashboard")}>
-                <I.arrowLeft size={13} /> Voltar ao dashboard
+            {route !== "painel" && (
+              <button className="btn ghost" onClick={() => setRoute("painel")}>
+                <I.arrowLeft size={13} /> Voltar ao painel
               </button>
             )}
             <ManageDropdown items={sideItems} value={route} onChange={setRoute} />
-            {route === "dashboard" && <AnalysisFilter value={filter} onChange={setFilter} yearOptions={YEAR_OPTIONS} />}
           </div>
         </div>
-        {route === "dashboard"
-          ? <EstoqueDashboard filter={filter} />
+        {route === "painel"
+          ? <EstoqueOperacional key={crudReload} />
           : <EstoqueCrud entity={route} page={page} onPage={setPage}
               selected={selected} toggle={toggle} setSelected={setSelected}
               reload={crudReload}
@@ -209,208 +204,6 @@ export default function Estoque({ dateFrom, dateTo }) {
         {saveError && <ErrorCard erro={saveError} onClose={() => setSaveError(null)} />}
         <EstoqueForm entity={route} data={formData} onChange={setFormData} drawerMode={drawerMode} />
       </Drawer>
-    </>
-  );
-}
-
-/* ─── Dashboard ─── */
-function EstoqueDashboard({ filter }) {
-  const timeParams = toApiTimeParams(filter);
-  const kpis     = useApi(() => api.estoque.kpis());
-  const movChart = useApi(() => api.estoque.movimentacoesPorDia(timeParams), [filter.scope, filter.year, filter.month]);
-  const perf     = useApi(() => api.estoque.performanceTransportadoras(timeParams), [filter.scope, filter.year, filter.month]);
-  const calor    = useApi(() => api.estoque.calorMovimentacao(timeParams), [filter.scope, filter.year, filter.month]);
-  const corr     = useApi(() => api.analytics.correlacaoEstoque(timeParams), [filter.scope, filter.year, filter.month]);
-
-  const [perfExpanded, setPerfExpanded] = useState(false);
-
-  const k = kpis.data || {};
-
-  const movRaw = movChart.data || [];
-  const movLabels = Array.isArray(movRaw)
-    ? movRaw.map((r) => String(r.data ?? "").slice(5))
-    : (movRaw.dias || movRaw.labels || []).map(String);
-  const movEntradas = Array.isArray(movRaw)
-    ? movRaw.map((r) => r.entradas ?? 0)
-    : movRaw.entradas || movRaw.entrada || [];
-  const movSaidas = Array.isArray(movRaw)
-    ? movRaw.map((r) => r.saidas ?? 0)
-    : movRaw.saidas || movRaw.saida || [];
-
-  /* Sort transportadoras best → worst */
-  const perfRaw = (perf.data || []).map((t) => ({
-    ...t,
-    pct: t.taxa_no_prazo_pct ?? t.rating_calculado ?? t.rating ?? 0,
-    label: t.transportadora ?? t.nome_transportadora ?? t.nome ?? "—",
-    sub: `${t.qtd_fretes ?? t.total_fretes ?? 0} fretes · ${(t.prazo_medio_dias ?? t.atraso_medio ?? 0).toFixed(1)}d prazo`,
-  })).sort((a, b) => b.pct - a.pct);
-  const perfVisible = perfExpanded ? perfRaw : perfRaw.slice(0, 3);
-
-  const calorList = Array.isArray(calor.data) ? calor.data : [];
-  const heatRows = useMemo(() => {
-    if (calorList.length === 0) return ["Cadeiras", "Bancadas", "Lavatórios", "Espelhos", "Acessórios"];
-    return [...new Set(calorList.map((r) => r.produto))];
-  }, [calorList]);
-  const heatCols = useMemo(() => {
-    if (calorList.length === 0) return ["S1", "S2", "S3", "S4"];
-    return [...new Set(calorList.map((r) => r.nome_mes))];
-  }, [calorList]);
-  const heatVals = useMemo(() => {
-    if (calorList.length === 0) return heatRows.map(() => heatCols.map(() => 0));
-    return heatRows.map((prod) =>
-      heatCols.map((mes) => {
-        const found = calorList.find((r) => r.produto === prod && r.nome_mes === mes);
-        return found ? Math.round(found.qtd_movimentada) : 0;
-      })
-    );
-  }, [calorList, heatRows, heatCols]);
-
-  const corrData = corr.data?.correlacao;
-  const corrMsg = corrData
-    ? corrData.significativo
-      ? `Correlação ${corrData.forca ?? "moderada"} entre entradas e saídas — estoque acompanha a demanda`
-      : "Sem correlação estatisticamente significativa entre entradas e saídas"
-    : null;
-
-  return (
-    <>
-      {kpis.loading ? <LoadingState /> : kpis.error ? <ErrorState msg={kpis.error} /> : (
-        <div className="grid grid-4" style={{ marginBottom: 16 }}>
-          <Card compact>
-            <KPI label="Itens em estoque" value={fmt.int(k.itens_em_estoque ?? k.total_itens ?? 0)} unit="un" />
-          </Card>
-          <Card compact>
-            <KPI label="Valor em estoque" currency="R$" value={fmt.brlC(k.valor_em_estoque ?? k.valor_estoque ?? 0)}
-              deltaLabel="capital imobilizado" />
-          </Card>
-          <Card compact>
-            <KPI label="Giro médio" value={(k.giro_medio ?? 0).toFixed(1)} unit="x"
-              deltaLabel={`total SKUs: ${k.total_skus ?? "?"}`} />
-          </Card>
-          <Card compact>
-            <KPI label="SKUs em alerta" value={fmt.int(k.skus_em_alerta ?? k.skus_alerta ?? 0)}
-              deltaLabel="abaixo do mínimo" />
-          </Card>
-        </div>
-      )}
-
-      <div className="grid grid-12" style={{ marginBottom: 16 }}>
-        <div className="col-7">
-          <Card title="Movimentações" sub="ENTRADA VS SAÍDA"
-            action={
-              <>
-                <span className="chip pos"><span style={{ width: 8, height: 2, background: "var(--pos)", display: "inline-block" }} /> Entrada</span>
-                <span className="chip neg"><span style={{ width: 8, height: 2, background: "var(--neg)", display: "inline-block" }} /> Saída</span>
-              </>
-            }
-          >
-            {movChart.loading ? <LoadingState /> : movChart.error ? <ErrorState msg={movChart.error} /> : (
-              <>
-                <MovimentacoesChart labels={movLabels} entradas={movEntradas} saidas={movSaidas} height={260} />
-                {movEntradas.length > 0 && (
-                  <div className="row" style={{ gap: 16, marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
-                    <div style={{ flex: 1 }}>
-                      <div className="mono" style={{ fontSize: 10, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.16em", fontWeight: 600 }}>Entradas</div>
-                      <div style={{ fontSize: 18, fontWeight: 700, color: "var(--pos)", marginTop: 4 }}>{fmt.int(movEntradas.reduce((a, b) => a + b, 0))} un</div>
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div className="mono" style={{ fontSize: 10, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.16em", fontWeight: 600 }}>Saídas</div>
-                      <div style={{ fontSize: 18, fontWeight: 700, color: "var(--neg)", marginTop: 4 }}>{fmt.int(movSaidas.reduce((a, b) => a + b, 0))} un</div>
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div className="mono" style={{ fontSize: 10, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.16em", fontWeight: 600 }}>Saldo líquido</div>
-                      <div style={{ fontSize: 18, fontWeight: 700, color: movEntradas.reduce((a, b) => a + b, 0) >= movSaidas.reduce((a, b) => a + b, 0) ? "var(--pos)" : "var(--neg)", marginTop: 4 }}>
-                        {fmt.int(movEntradas.reduce((a, b) => a + b, 0) - movSaidas.reduce((a, b) => a + b, 0))} un
-                      </div>
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div className="mono" style={{ fontSize: 10, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.16em", fontWeight: 600 }}>Janela</div>
-                      <div style={{ fontSize: 18, fontWeight: 700, color: "var(--fg)", marginTop: 4 }}>
-                        {formatAnalysisWindow(filter)}
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {corrMsg && !corr.loading && (
-                  <div className="stats-inline" style={{ marginTop: 12 }}>
-                    <div className="stats-inline-item">
-                      <span className="stats-inline-label">Análise estatística</span>
-                      <span className={`stats-inline-value ${corrData?.significativo ? "sig" : "warn"}`}>
-                        {corrMsg}
-                      </span>
-                    </div>
-                    {corrData?.r != null && (
-                      <>
-                        <div style={{ width: 1, height: 14, background: "var(--line-2)" }} />
-                        <div className="stats-inline-item">
-                          <span className="stats-inline-label">Coeficiente r</span>
-                          <span className={`stats-inline-value ${corrData.significativo ? "sig" : "warn"}`}>
-                            {Number(corrData.r).toFixed(3)}
-                          </span>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-          </Card>
-        </div>
-
-        <div className="col-5">
-          <Card title="Performance de transportadoras" sub="% DE ENTREGAS NO PRAZO">
-            {perf.loading ? <LoadingState /> : perf.error ? <ErrorState msg={perf.error} /> : (
-              <>
-                {perfRaw.length === 0 && (
-                  <p style={{ color: "var(--fg-4)", fontSize: 13, padding: "20px 0" }}>Sem dados de transportadoras.</p>
-                )}
-                <div className="stack" style={{ gap: 14 }}>
-                  {perfVisible.map((t, i) => (
-                    <div key={i}>
-                      <div className="row between" style={{ marginBottom: 6 }}>
-                        <div>
-                          <div style={{ fontSize: 13, color: "var(--fg)" }}>{t.label}</div>
-                          <div style={{ fontSize: 11, color: "var(--fg-4)", marginTop: 2 }}>{t.sub}</div>
-                        </div>
-                        <StarRating pct={t.pct} />
-                      </div>
-                      <div className="bar">
-                        <i style={{
-                          width: `${Math.min(100, t.pct)}%`,
-                          background: t.pct >= 80 ? "var(--pos)" : t.pct >= 50 ? "var(--warn)" : "var(--neg)",
-                        }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                {perfRaw.length > 3 && (
-                  <button className="btn ghost" onClick={() => setPerfExpanded((e) => !e)}
-                    style={{ marginTop: 12, width: "100%", justifyContent: "center", fontSize: 12 }}>
-                    {perfExpanded ? "Ver menos" : `Ver mais ${perfRaw.length - 3} transportadoras`}
-                    <I.arrowDown size={11} style={{ transform: perfExpanded ? "rotate(180deg)" : "none", transition: "transform 0.15s" }} />
-                  </button>
-                )}
-              </>
-            )}
-          </Card>
-        </div>
-      </div>
-
-      <div className="grid grid-12">
-        <div className="col-12">
-          <Card title="Movimentação de produto" sub="QUANTIDADE POR PRODUTO · POR MÊS">
-            {calor.loading ? <LoadingState /> : calor.error ? <ErrorState msg={calor.error} /> : (
-              <>
-                <Heatmap rows={heatRows} cols={heatCols} format={(v) => v} color="var(--accent)" values={heatVals} />
-                <div className="divider" />
-                <Insight tone="pos" icon={<I.trending size={14} />} title="Acompanhe tendências por produto">
-                  Meses com alta demanda exigem reposição antecipada.
-                </Insight>
-              </>
-            )}
-          </Card>
-        </div>
-      </div>
     </>
   );
 }

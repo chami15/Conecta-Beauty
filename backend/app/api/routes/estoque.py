@@ -1,9 +1,10 @@
 from typing import Optional
 from datetime import date
 from enum import Enum
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel, Field
 from app.api.analytics import estoque as analytics
+from utils.cubos import atualizar_cubos
 from utils.erros import traduzir_erro
 
 router = APIRouter(prefix="/api/estoque", tags=["Estoque"])
@@ -150,9 +151,11 @@ def buscar_movimentacao(id: int):
 
 
 @router.post("/movimentacoes", status_code=201)
-def criar_movimentacao(body: MovimentacaoBody):
+def criar_movimentacao(body: MovimentacaoBody, tarefas: BackgroundTasks):
     try:
-        return analytics.criar_movimentacao(body)
+        r = analytics.criar_movimentacao(body)
+        tarefas.add_task(atualizar_cubos)
+        return r
     except HTTPException:
         raise
     except Exception as e:
@@ -167,6 +170,29 @@ def deletar_movimentacao(id: int):
 # ─────────────────────────────────────────────
 # CRUD — Fretes
 # ─────────────────────────────────────────────
+
+class StatusFreteBody(BaseModel):
+    status_frete: StatusFrete
+    houve_avaria: Optional[bool] = None
+
+
+@router.get("/fretes/em-andamento")
+def fretes_em_andamento(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100)):
+    try:
+        return analytics.fretes_em_andamento(page, page_size)
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.put("/fretes/{id}/status")
+def mudar_status_frete(id: int, body: StatusFreteBody, tarefas: BackgroundTasks):
+    try:
+        r = analytics.mudar_status_frete(id, body.status_frete.value, body.houve_avaria)
+        tarefas.add_task(atualizar_cubos)
+        return r
+    except Exception as e:
+        raise traduzir_erro(e)
+
 
 @router.get("/fretes")
 def listar_fretes(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):

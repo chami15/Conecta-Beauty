@@ -6,6 +6,7 @@ SELECT t.ano,
        t.nome_mes,
        SUM(v.valor_total) AS faturamento
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)
   AND (%s IS NULL OR t.mes = %s)
@@ -21,6 +22,7 @@ SELECT t.ano,
        MIN(t.data) AS primeiro_dia,
        MAX(t.data) AS ultimo_dia
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 GROUP BY t.ano, t.mes
 ORDER BY t.ano, t.mes;
@@ -30,6 +32,7 @@ ORDER BY t.ano, t.mes;
 --QUERY: valores_vendas_individuais
 SELECT v.valor_total
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)
   AND (%s IS NULL OR t.mes = %s)
@@ -43,6 +46,7 @@ SELECT t.ano,
        t.mes,
        SUM(v.valor_total) AS faturamento
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)
   AND (%s IS NULL OR t.mes = %s)
@@ -60,6 +64,7 @@ SELECT cv.canal_venda,
        t.mes,
        SUM(v.valor_total) AS faturamento
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 JOIN administrativo.dim_canal_venda cv ON v.fk_canal_venda = cv.id_canal_venda
 WHERE (%s IS NULL OR t.ano = %s)
@@ -76,6 +81,7 @@ WITH vendas_mes AS (
            t.mes,
            SUM(v.quantidade) AS qtd_vendida
     FROM financeiro.fato_venda v
+    JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
     JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
     GROUP BY v.fk_produto, t.ano, t.mes
 ),
@@ -110,6 +116,7 @@ SELECT p.nome_produto,
        v.valor_unitario,
        v.valor_total
 FROM financeiro.fato_venda v
+JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
 JOIN administrativo.dim_produtos p ON v.fk_produto = p.id_produto
 JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)

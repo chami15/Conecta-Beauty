@@ -110,7 +110,8 @@ CREATE TABLE IF NOT EXISTS financeiro.dim_forma_pagamento(
     id_forma_pagamento SERIAL PRIMARY KEY,
     forma_pagamento VARCHAR(50) NOT NULL UNIQUE
 
-     CONSTRAINT ck_tipo_pagamento CHECK (forma_pagamento IN ('Débito', 'Crédito', 'PIX', 'Boleto', 'Dinheiro', 'Transferência'))
+     -- sem lista fixa: novas formas (ex.: Crediário, Vale) são cadastradas pela tela Administrativo
+     CONSTRAINT ck_tipo_pagamento_nome CHECK (length(trim(forma_pagamento)) >= 2)
 );
 
 CREATE TABLE IF NOT EXISTS financeiro.fato_pedido(
@@ -166,6 +167,7 @@ CREATE TABLE IF NOT EXISTS financeiro.fato_transacao_financeira(
     valor_total_transacao DECIMAL(12,2) NOT NULL,
     status_transacao VARCHAR(20),
     historico TEXT,
+    categoria VARCHAR(40),  -- contas lançadas pelo financeiro (Folha de pagamento, Impostos...); vazio = venda/CMV
     data_hora_lancamento TIMESTAMP DEFAULT now(),
     CONSTRAINT ck_tipo_transacao CHECK (tipo_transacao IN ('Debito', 'Credito')),
     CONSTRAINT ck_status_transacao CHECK (status_transacao IN ('Prevista', 'Confirmada', 'Paga', 'Cancelada'))

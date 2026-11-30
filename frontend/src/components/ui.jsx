@@ -170,6 +170,24 @@ export const ErrorCard = ({ erro, onRetry, onClose, compact = false }) => {
   );
 };
 
+/* Aviso de sucesso: some sozinho depois de alguns segundos (erros ficam até fechar). */
+export const AvisoSucesso = ({ texto, onClose, ms = 5000 }) => {
+  useEffect(() => {
+    if (!texto) return undefined;
+    const t = setTimeout(() => onClose?.(), ms);
+    return () => clearTimeout(t);
+  }, [texto, ms]);
+  if (!texto) return null;
+  return (
+    <div className="aviso-op pos" role="status" key={texto}>
+      <I.check size={14} />
+      <span>{texto}</span>
+      <button className="icon-btn" style={{ width: 22, height: 22, marginLeft: "auto" }} onClick={onClose} aria-label="Fechar aviso"><I.close size={12} /></button>
+      <div className="aviso-op-tempo" style={{ animationDuration: `${ms}ms` }} />
+    </div>
+  );
+};
+
 export const ErrorState = ({ msg, onRetry }) => <ErrorCard erro={msg || "Erro ao carregar dados."} onRetry={onRetry} compact />;
 
 export function useApi(fn, deps = []) {
@@ -817,16 +835,15 @@ export const DataTable = ({ columns, rows, selectable = true, selected = new Set
         <tbody>
           {rows.length === 0 ? (
             <tr><td colSpan={columns.length + (selectable ? 2 : 1)} style={{ padding: 40, textAlign: "center", color: "var(--fg-4)" }}>{emptyText}</td></tr>
-          ) : rows.map((r) => (
-            <tr key={r.id} className={selected.has(r.id) ? "selected" : ""}>
+          ) : rows.map((r, i) => (
+            <tr key={r.id ?? r.id_produto ?? i} className={selected.has(r.id) ? "selected" : ""}>
               {selectable && <td><Check on={selected.has(r.id)} onClick={() => onToggle?.(r.id)} /></td>}
               {columns.map((c) => (
                 <td key={c.key} className={c.num ? "num" : ""}>{c.render ? c.render(r) : r[c.key]}</td>
               ))}
               <td>
                 <div className="row-actions">
-                  <button className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => onRowEdit?.(r)}><I.pencil size={12} /></button>
-                  <button className="icon-btn" style={{ width: 26, height: 26 }}><I.more size={14} /></button>
+                  <button className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => onRowEdit?.(r)} title="Editar" aria-label="Editar"><I.pencil size={12} /></button>
                 </div>
               </td>
             </tr>

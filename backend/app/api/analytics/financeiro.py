@@ -200,7 +200,7 @@ def criar_forma_pagamento(data) -> dict:
     rows = executar_query(
         "financeiro:inserir_forma_pagamento",
         returning=True,
-        params=(data.forma_pagamento,),
+        params=(data.forma_pagamento.strip(),),
     )
     return {"id_forma_pagamento": rows[0]["id_forma_pagamento"]}
 
@@ -209,7 +209,7 @@ def atualizar_forma_pagamento(id: int, data) -> dict:
     rows = executar_query(
         "financeiro:atualizar_forma_pagamento",
         returning=True,
-        params=(data.forma_pagamento, id),
+        params=(data.forma_pagamento.strip(), id),
     )
     if not rows:
         raise HTTPException(404, "Forma de pagamento não encontrada")
@@ -245,14 +245,23 @@ def resumo_contas() -> dict:
     return out
 
 
-def listar_contas(tipo: str, situacao: str, page: int, page_size: int) -> dict:
-    t = TIPO_CONTA[tipo]
-    filtro = (situacao,) * 4
+# Categorias das contas lançadas pelo financeiro (vão para o DRE).
+CATEGORIAS = {
+    "pagar": ["Folha de pagamento", "Encargos e benefícios", "Impostos e taxas", "Aluguel e condomínio",
+              "Água, luz e internet", "Marketing", "Manutenção", "Serviços de terceiros", "Provisões",
+              "Outras despesas"],
+    "receber": ["Outras receitas"],
+}
+
+
+def listar_contas(tipo: str, situacao: str, page: int, page_size: int,
+                  de=None, ate=None, categoria: str = "") -> dict:
+    filtros = {"tipo": TIPO_CONTA[tipo], "situacao": situacao, "de": de, "ate": ate, "categoria": categoria or ""}
     rows = executar_query("financeiro:listar_contas",
-                          params=(t, *filtro, situacao, page_size, (page - 1) * page_size))
-    total = executar_query("financeiro:total_contas", params=(t, *filtro))[0]
+                          params={**filtros, "limite": page_size, "offset": (page - 1) * page_size})
+    total = executar_query("financeiro:total_contas", params=filtros)[0]
     return {
-        "data": [{**fmt_transacao(r), "fk_forma_pagamento": r["fk_forma_pagamento"],
+        "data": [{**fmt_transacao(r), "fk_forma_pagamento": r["fk_forma_pagamento"], "categoria": r["categoria"],
                   "dias_atraso": int(r["dias_atraso"]) if r["dias_atraso"] is not None else None} for r in rows],
         "total": int(total["total"]),
         "valor_total": float(total["valor"]),
@@ -262,9 +271,15 @@ def listar_contas(tipo: str, situacao: str, page: int, page_size: int) -> dict:
 
 
 def criar_conta(data) -> dict:
+    tipo = getattr(data.tipo, "value", data.tipo)
+    validas = CATEGORIAS[tipo]
+    categoria = data.categoria or validas[-1]
+    if categoria not in validas:
+        raise HTTPException(422, f"Categoria inválida para conta a {tipo}. Use uma destas: {', '.join(validas)}.")
     garantir_datas(data.vencimento)
     rows = executar_query("financeiro:inserir_conta", returning=True, params=(
-        str(data.vencimento), data.fk_forma_pagamento, TIPO_CONTA[data.tipo], data.valor, data.descricao.strip()))
+        str(data.vencimento), data.fk_forma_pagamento, TIPO_CONTA[tipo], data.valor, data.descricao.strip(),
+        categoria))
     return {"id_transacao": rows[0]["id_transacao"], "numero_transacao": rows[0]["numero_transacao"]}
 
 
@@ -289,3 +304,56 @@ def _conta_nao_aberta(id: int):
     atual = buscar_transacao(id)  # 404 se não existir
     raise HTTPException(409, f"Esta conta já está '{atual['status_transacao']}': só contas em aberto "
                              "(Prevista ou Confirmada) podem ser baixadas ou canceladas. Atualize a lista.")
+
+
+
+# ─────────────────────────────────────────────
+# DRE (lucratividade)
+# ─────────────────────────────────────────────
+
+def get_dre(ano=None, mes=None) -> dict:
+    p = {"ano": ano, "mes": mes}
+    meses = {}
+
+    def m(r):
+        return meses.setdefault((r["ano"], r["mes"]), {"ano": r["ano"], "mes": r["mes"], "receita_produtos": 0.0,
+                                                      "frete": 0.0, "outras_receitas": 0.0, "cmv": 0.0, "despesas": 0.0})
+
+    for r in executar_query("financeiro:dre_vendas", params=p):
+        m(r)["receita_produtos"] += float(r["receita_produtos"] or 0)
+        m(r)["cmv"] += float(r["cmv"] or 0)
+    for r in executar_query("financeiro:dre_frete", params=p):
+        m(r)["frete"] += float(r["frete"] or 0)
+    despesas_cat, receitas_cat = {}, {}
+    for r in executar_query("financeiro:dre_lancamentos", params=p):
+        v = float(r["valor"] or 0)
+        if r["tipo_transacao"] == "Credito":
+            m(r)["outras_receitas"] += v
+            receitas_cat[r["categoria"]] = receitas_cat.get(r["categoria"], 0) + v
+        else:
+            m(r)["despesas"] += v
+            despesas_cat[r["categoria"]] = despesas_cat.get(r["categoria"], 0) + v
+
+    tot = {k: round(sum(x[k] for x in meses.values()), 2)
+           for k in ("receita_produtos", "frete", "outras_receitas", "cmv", "despesas")}
+    receita = tot["receita_produtos"] + tot["frete"] + tot["outras_receitas"]
+    lucro_bruto = receita - tot["cmv"]
+    resultado = lucro_bruto - tot["despesas"]
+    pct = lambda x: round(x / receita * 100, 1) if receita else 0.0  # noqa: E731
+
+    mensal = []
+    for (a, mm), x in sorted(meses.items()):
+        rec = x["receita_produtos"] + x["frete"] + x["outras_receitas"]
+        mensal.append({"ano": a, "mes": mm, "receita": round(rec, 2), "cmv": round(x["cmv"], 2),
+                       "lucro_bruto": round(rec - x["cmv"], 2), "despesas": round(x["despesas"], 2),
+                       "resultado": round(rec - x["cmv"] - x["despesas"], 2)})
+    return {
+        "receita_produtos": tot["receita_produtos"], "frete": tot["frete"], "outras_receitas": tot["outras_receitas"],
+        "receita_total": round(receita, 2), "cmv": tot["cmv"], "lucro_bruto": round(lucro_bruto, 2),
+        "margem_bruta": pct(lucro_bruto), "despesas": tot["despesas"], "resultado": round(resultado, 2),
+        "margem_liquida": pct(resultado),
+        "despesas_por_categoria": sorted(({"categoria": k, "valor": round(v, 2)} for k, v in despesas_cat.items()),
+                                         key=lambda d: -d["valor"]),
+        "receitas_por_categoria": [{"categoria": k, "valor": round(v, 2)} for k, v in receitas_cat.items()],
+        "mensal": mensal,
+    }

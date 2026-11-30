@@ -60,6 +60,7 @@ _MSG_VALIDACAO = {
     "datetime_parsing": "deve ser uma data e hora válidas",
     "datetime_from_date_parsing": "deve ser uma data e hora válidas",
     "json_invalid": "não é um JSON válido",
+    "string_pattern_mismatch": "tem um valor que não é aceito",
 }
 
 

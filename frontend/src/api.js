@@ -102,15 +102,24 @@ export const api = {
 
   // ─── Administrativo ────────────────────────────────────
   admin: {
+    // Formas de pagamento: cadastro no Administrativo (a tabela continua no schema financeiro)
+    formas: {
+      list: () => get("/api/financeiro/formas-pagamento"),
+      get: (id) => get(`/api/financeiro/formas-pagamento/${id}`),
+      create: (body) => post("/api/financeiro/formas-pagamento", body),
+      update: (id, body) => put(`/api/financeiro/formas-pagamento/${id}`, body),
+      delete: (id) => del(`/api/financeiro/formas-pagamento/${id}`),
+    },
     kpis: (filters) => get(withQuery("/api/admin/kpis", filters)),
     canaisPorVenda: (filters) => get(withQuery("/api/admin/canais-por-venda", filters)),
     clientesPorRegiao: (filters) => get(withQuery("/api/admin/clientes-por-regiao", filters)),
     atualizarCubos: () => post("/api/admin/atualizar-cubos"),
     localizacoes: (search = "", limit = 50) => get(withQuery("/api/admin/localizacoes", { search, limit })),
+    estados: () => get("/api/admin/estados"),
     categorias: (search = "", limit = 50) => get(withQuery("/api/admin/categorias", { search, limit })),
 
     clientes: {
-      list: (page = 1, size = 20) => get(`/api/admin/clientes?page=${page}&page_size=${size}`),
+      list: (page = 1, size = 20, filtros = {}) => get(withQuery("/api/admin/clientes", { page, page_size: size, ...filtros })),
       get: (id) => get(`/api/admin/clientes/${id}`),
       create: (body) => post("/api/admin/clientes", body),
       update: (id, body) => put(`/api/admin/clientes/${id}`, body),
@@ -118,7 +127,7 @@ export const api = {
     },
 
     produtos: {
-      list: (page = 1, size = 20) => get(`/api/admin/produtos?page=${page}&page_size=${size}`),
+      list: (page = 1, size = 20, filtros = {}) => get(withQuery("/api/admin/produtos", { page, page_size: size, ...filtros })),
       get: (id) => get(`/api/admin/produtos/${id}`),
       create: (body) => post("/api/admin/produtos", body),
       update: (id, body) => put(`/api/admin/produtos/${id}`, body),
@@ -126,7 +135,7 @@ export const api = {
     },
 
     fornecedores: {
-      list: (page = 1, size = 20) => get(`/api/admin/fornecedores?page=${page}&page_size=${size}`),
+      list: (page = 1, size = 20, filtros = {}) => get(withQuery("/api/admin/fornecedores", { page, page_size: size, ...filtros })),
       get: (id) => get(`/api/admin/fornecedores/${id}`),
       create: (body) => post("/api/admin/fornecedores", body),
       update: (id, body) => put(`/api/admin/fornecedores/${id}`, body),
@@ -156,9 +165,11 @@ export const api = {
       delete: (id) => del(`/api/financeiro/transacoes/${id}`),
     },
 
+    dre: (filters) => get(withQuery("/api/financeiro/dre", filters)),
     contas: {
       resumo: () => get("/api/financeiro/contas/resumo"),
-      list: (tipo, situacao, page = 1, size = 15) => get(withQuery("/api/financeiro/contas", { tipo, situacao, page, page_size: size })),
+      list: (tipo, situacao, page = 1, size = 15, filtros = {}) => get(withQuery("/api/financeiro/contas", { tipo, situacao, page, page_size: size, ...filtros })),
+      categorias: () => get("/api/financeiro/contas/categorias"),
       create: (body) => post("/api/financeiro/contas", body),
       baixar: (id, body = {}) => put(`/api/financeiro/contas/${id}/baixa`, body),
       cancelar: (id) => put(`/api/financeiro/contas/${id}/cancelar`),
@@ -197,6 +208,8 @@ export const api = {
       create: (body) => post("/api/estoque/fretes", body),
       update: (id, body) => put(`/api/estoque/fretes/${id}`, body),
       delete: (id) => del(`/api/estoque/fretes/${id}`),
+      emAndamento: (page = 1, size = 10) => get(withQuery("/api/estoque/fretes/em-andamento", { page, page_size: size })),
+      mudarStatus: (id, status_frete, houve_avaria = null) => put(`/api/estoque/fretes/${id}/status`, { status_frete, houve_avaria }),
     },
 
     transportadoras: {

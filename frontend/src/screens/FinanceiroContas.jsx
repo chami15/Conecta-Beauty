@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { I } from "../components/icons";
-import { Card, KPI, Drawer, Field, ErrorCard, ErrorState, LoadingState, Pagination, useApi, fmt, parseNum } from "../components/ui";
+import { Card, KPI, Drawer, Field, ErrorCard, AvisoSucesso, ErrorState, LoadingState, Pagination, useApi, fmt, parseNum } from "../components/ui";
 import { api } from "../api";
 
 // Painel operacional do financeiro: o que receber e o que pagar, o que venceu e o que vence logo.
@@ -11,6 +11,7 @@ const SITUACOES = [
   { id: "hoje", label: "Vencem hoje" },
   { id: "semana", label: "Próximos 7 dias" },
   { id: "abertas", label: "Todas em aberto" },
+  { id: "liquidadas", label: "Pagas / recebidas" },
 ];
 const PAGE_SIZE = 15;
 const hojeISO = () => new Date().toISOString().slice(0, 10);
@@ -33,11 +34,22 @@ export default function FinanceiroContas() {
   const [erro, setErro] = useState(null);
   const [baixa, setBaixa] = useState(null);   // conta sendo baixada
   const [nova, setNova] = useState(false);
+  const [periodo, setPeriodo] = useState({ de: "", ate: "" });
+  const [categoria, setCategoria] = useState("");
+  const periodoInvalido = periodo.de && periodo.ate && periodo.de > periodo.ate;
 
   const resumo = useApi(() => api.financeiro.contas.resumo(), [reload]);
-  const contas = useApi(() => api.financeiro.contas.list(tipo, situacao, page, PAGE_SIZE), [tipo, situacao, page, reload]);
+  const contas = useApi(
+    () => periodoInvalido
+      ? Promise.reject(Object.assign(new Error("A data inicial é depois da data final. Ajuste o período."), { status: 422 }))
+      : api.financeiro.contas.list(tipo, situacao, page, PAGE_SIZE, { de: periodo.de, ate: periodo.ate, categoria }),
+    [tipo, situacao, page, reload, periodo.de, periodo.ate, categoria],
+  );
+  const categorias = useApi(() => api.financeiro.contas.categorias(), []);
   const formas = useApi(() => api.financeiro.formasPagamento.list(), []);
-  useEffect(() => { setPage(1); }, [tipo, situacao]);
+  useEffect(() => { setPage(1); }, [tipo, situacao, periodo.de, periodo.ate, categoria]);
+  useEffect(() => { setCategoria(""); }, [tipo]);
+  const liquidadas = situacao === "liquidadas";
 
   const r = resumo.data?.[tipo] || {};
   const recarregar = () => setReload((x) => x + 1);
@@ -77,12 +89,7 @@ export default function FinanceiroContas() {
         </button>
       </div>
 
-      {aviso && (
-        <div className="aviso-op pos" role="status">
-          <I.check size={14} /><span>{aviso}</span>
-          <button className="icon-btn" style={{ width: 22, height: 22, marginLeft: "auto" }} onClick={() => setAviso(null)}><I.close size={12} /></button>
-        </div>
-      )}
+      <AvisoSucesso texto={aviso} onClose={() => setAviso(null)} />
       {erro && <ErrorCard erro={erro} onClose={() => setErro(null)} />}
 
       {resumo.error ? <ErrorState msg={resumo.error} onRetry={resumo.reload} /> : (
@@ -97,7 +104,8 @@ export default function FinanceiroContas() {
       )}
 
       <Card
-        title={`Contas a ${tipo} · ${SITUACOES.find((s) => s.id === situacao)?.label.toLowerCase()}`}
+        title={liquidadas ? (tipo === "receber" ? "Extrato · valores recebidos" : "Extrato · contas pagas")
+          : `Contas a ${tipo} · ${SITUACOES.find((s) => s.id === situacao)?.label.toLowerCase()}`}
         sub={tipo === "receber"
           ? "Receitas das vendas e outras entradas ainda não recebidas. Dê baixa quando o dinheiro entrar."
           : "Contas cadastradas para pagar (o custo das vendas não entra aqui). Dê baixa quando pagar."}
@@ -109,37 +117,52 @@ export default function FinanceiroContas() {
               onClick={() => setSituacao(s.id)}>{s.label}</button>
           ))}
         </div>
+        <div className="row filtros-contas" style={{ padding: "0 20px 12px", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+          <label className="filtro-campo">De<input type="date" data-testid="filtro-de" value={periodo.de} onChange={(e) => setPeriodo((p) => ({ ...p, de: e.target.value }))} /></label>
+          <label className="filtro-campo">Até<input type="date" data-testid="filtro-ate" value={periodo.ate} onChange={(e) => setPeriodo((p) => ({ ...p, ate: e.target.value }))} /></label>
+          <label className="filtro-campo">Categoria
+            <select data-testid="filtro-categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+              <option value="">Todas</option>
+              {tipo === "receber" && <option value="Vendas">Vendas</option>}
+              {(categorias.data?.[tipo] || []).map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          {(periodo.de || periodo.ate || categoria) && (
+            <button className="btn ghost" style={{ fontSize: 12, padding: "6px 10px" }} onClick={() => { setPeriodo({ de: "", ate: "" }); setCategoria(""); }}>Limpar filtros</button>
+          )}
+        </div>
         {contas.loading && !contas.data ? <LoadingState /> : contas.error ? <div style={{ padding: "0 20px 16px" }}><ErrorState msg={contas.error} onRetry={contas.reload} /></div> : (
           <>
             <div className="scroll-x">
               <table className="table" data-testid="tabela-contas">
                 <thead>
                   <tr>
-                    <th>Nº</th><th>Descrição</th><th>Vencimento</th><th>Prazo</th><th>Forma</th>
+                    <th>Nº</th><th>Descrição</th><th>Categoria</th><th>{liquidadas ? (tipo === "receber" ? "Recebido em" : "Pago em") : "Vencimento"}</th><th>{liquidadas ? "" : "Prazo"}</th><th>Forma</th>
                     <th className="num">Valor</th><th>Status</th><th style={{ width: 190 }} />
                   </tr>
                 </thead>
                 <tbody>
                   {contas.data.data.length === 0 ? (
-                    <tr><td colSpan={8} style={{ padding: 40, textAlign: "center", color: "var(--fg-4)" }}>
-                      Nenhuma conta a {tipo} nesta situação.
+                    <tr><td colSpan={9} style={{ padding: 40, textAlign: "center", color: "var(--fg-4)" }}>
+                      Nenhuma conta {liquidadas ? (tipo === "receber" ? "recebida" : "paga") : `a ${tipo}`} com esses filtros.
                     </td></tr>
                   ) : contas.data.data.map((c) => (
                     <tr key={c.id} data-conta={c.id}>
                       <td className="mono" style={{ color: "var(--fg-3)" }}>#{c.numero_transacao}</td>
                       <td>{c.historico || "—"}</td>
+                      <td style={{ color: "var(--fg-3)" }}>{c.categoria || "—"}</td>
                       <td>{dataBR(c.data_pagamento)}</td>
-                      <td><Prazo dias={c.dias_atraso} /></td>
+                      <td>{liquidadas ? null : <Prazo dias={c.dias_atraso} />}</td>
                       <td>{c.forma_pagamento || "—"}</td>
                       <td className="num">{fmt.brl(c.valor_total_transacao)}</td>
-                      <td><span className="chip">{c.status_transacao}</span></td>
+                      <td><span className={"chip " + (c.status_transacao === "Paga" ? "pos" : "")}>{c.status_transacao}</span></td>
                       <td>
-                        <div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                        {!liquidadas && <div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
                           <button className="btn" style={{ fontSize: 11, padding: "4px 8px" }} onClick={() => setBaixa(c)}>
                             <I.check size={11} /> {tipo === "receber" ? "Recebido" : "Pago"}
                           </button>
                           <button className="btn neg" style={{ fontSize: 11, padding: "4px 8px" }} onClick={() => cancelar(c)}>Cancelar</button>
-                        </div>
+                        </div>}
                       </td>
                     </tr>
                   ))}
@@ -171,6 +194,7 @@ export default function FinanceiroContas() {
       {nova && (
         <NovaConta
           tipo={tipo}
+          categorias={categorias.data?.[tipo] || []}
           formas={formas.data || []}
           onClose={() => setNova(false)}
           onCriada={(r, venc) => {
@@ -226,8 +250,8 @@ function BaixaDrawer({ conta, tipo, formas, onClose, onFeito }) {
   );
 }
 
-function NovaConta({ tipo, formas, onClose, onCriada }) {
-  const [d, setD] = useState({ descricao: "", valor: "", vencimento: "", fk_forma_pagamento: "" });
+function NovaConta({ tipo, categorias, formas, onClose, onCriada }) {
+  const [d, setD] = useState({ descricao: "", valor: "", vencimento: "", fk_forma_pagamento: "", categoria: "" });
   const [erro, setErro] = useState(null);
   const [salvando, setSalvando] = useState(false);
   const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
@@ -237,11 +261,12 @@ function NovaConta({ tipo, formas, onClose, onCriada }) {
     if (d.descricao.trim().length < 3) return setErro("Descreva a conta (ex.: Aluguel dezembro, Fornecedor X).");
     if (!(valor > 0)) return setErro("Informe um valor maior que zero (ex.: 1250,90).");
     if (!d.vencimento) return setErro("Informe a data de vencimento.");
+    if (tipo === "pagar" && !d.categoria) return setErro("Escolha a categoria (ex.: Folha de pagamento, Impostos). Ela é usada no DRE.");
     setErro(null);
     setSalvando(true);
     try {
       const r = await api.financeiro.contas.create({
-        tipo, descricao: d.descricao.trim(), valor, vencimento: d.vencimento,
+        tipo, descricao: d.descricao.trim(), valor, vencimento: d.vencimento, categoria: d.categoria || null,
         fk_forma_pagamento: d.fk_forma_pagamento ? Number(d.fk_forma_pagamento) : null,
       });
       onCriada(r, d.vencimento);
@@ -256,11 +281,17 @@ function NovaConta({ tipo, formas, onClose, onCriada }) {
       </>}>
       {erro && <div data-testid="erro-conta"><ErrorCard erro={erro} onClose={() => setErro(null)} /></div>}
       <Field label="Descrição"><input data-testid="conta-descricao" value={d.descricao} onChange={set("descricao")}
-        placeholder={tipo === "pagar" ? "Ex.: Aluguel do galpão - dezembro" : "Ex.: Serviço de montagem - Studio Allure"} /></Field>
+        placeholder={tipo === "pagar" ? "Ex.: Folha de pagamento - dezembro" : "Ex.: Serviço de montagem - Studio Allure"} /></Field>
       <div className="grid grid-2" style={{ gap: 12 }}>
         <Field label="Valor (R$)"><input data-testid="conta-valor" inputMode="decimal" value={d.valor} onChange={set("valor")} placeholder="0,00" /></Field>
         <Field label="Vencimento"><input data-testid="conta-vencimento" type="date" value={d.vencimento} onChange={set("vencimento")} /></Field>
       </div>
+      <Field label="Categoria" hint={tipo === "pagar" ? "Usada no DRE para separar as despesas." : "Vendas entram sozinhas; aqui é para outras receitas."}>
+        <select data-testid="conta-categoria" value={d.categoria} onChange={set("categoria")}>
+          <option value="">{tipo === "pagar" ? "Selecione" : "Outras receitas"}</option>
+          {categorias.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </Field>
       <Field label="Forma de pagamento" hint="Opcional.">
         <select data-testid="conta-forma" value={d.fk_forma_pagamento} onChange={set("fk_forma_pagamento")}>
           <option value="">Não definida</option>
