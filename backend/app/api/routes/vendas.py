@@ -36,7 +36,6 @@ class PedidoBody(BaseModel):
     fk_cliente: int
     fk_canal_venda: int
     fk_forma_pagamento: int
-    status_pedido: StatusPedido = StatusPedido.confirmado
     valor_frete: float = Field(0, ge=0)
     data_hora_pedido: Optional[datetime] = None  # vazio = agora
     itens: list[ItemBody] = Field(min_length=1)

@@ -78,7 +78,8 @@ O frontend é a ferramenta do dia a dia dos funcionários; as análises para a g
   ou Cancelado). Cada venda é gravada numa única transação no mesmo padrão do ERP: `fato_pedido`,
   `fato_venda` (um registro por item), saída de estoque "Venda" (o trigger `trg_atualizar_saldo` recusa
   venda sem saldo), receita "Venda pedido #N" e custo "CMV pedido #N" em `fato_transacao_financeira`.
-  Entregar marca a receita como paga; cancelar devolve os itens ao estoque e cancela as transações.
+  Toda venda nasce **Pendente** (receita "Prevista"); confirmar deixa a receita "Confirmada" e entregar
+  marca como "Paga"; cancelar devolve os itens ao estoque e cancela as transações.
   **Frete:** ao escolher "Enviar por transportadora", o sistema cota todas as transportadoras ativas
   (preço e prazo) para a cidade do cliente: valor = (peso × R$/kg + unidades × R$/volume) × distância
   (mesma cidade ×1; mesmo estado ×1,2; mesma região ×1,5; outra região ×2). O frete é gravado com a venda

@@ -10,13 +10,12 @@ import "../css/Vendas.css";
 // A visão gerencial (análises, comparativos) fica no Power BI.
 
 const STATUS = ["Pendente", "Confirmado", "Enviado", "Entregue", "Cancelado"];
-const STATUS_NOVO = ["Pendente", "Confirmado", "Enviado", "Entregue"]; // pedido novo não nasce cancelado
 const STATUS_TOM = { Pendente: "warn", Confirmado: "accent", Enviado: "accent", Entregue: "pos", Cancelado: "neg" };
 const PAGE_SIZE = 15;
 
 const itemVazio = () => ({ key: Math.random().toString(36).slice(2), fk_produto: "", quantidade: 1, valor_unitario: "" });
 const vendaVazia = () => ({
-  fk_cliente: "", fk_canal_venda: "", fk_forma_pagamento: "", status_pedido: "Confirmado",
+  fk_cliente: "", fk_canal_venda: "", fk_forma_pagamento: "",
   valor_frete: "", data_hora_pedido: "", itens: [itemVazio()],
   entrega: "transportadora", fk_transportadora: "", fk_destino: "",
 });
@@ -358,7 +357,6 @@ function NovaVenda({ onClose, onCriada }) {
         fk_cliente: Number(venda.fk_cliente),
         fk_canal_venda: Number(venda.fk_canal_venda),
         fk_forma_pagamento: Number(venda.fk_forma_pagamento),
-        status_pedido: venda.status_pedido,
         valor_frete: porTransportadora ? freteAtual : num(venda.valor_frete),
         fk_transportadora: porTransportadora ? Number(venda.fk_transportadora) : null,
         fk_localizacao_destino: porTransportadora && venda.fk_destino ? Number(venda.fk_destino) : null,
@@ -416,12 +414,7 @@ function NovaVenda({ onClose, onCriada }) {
             {(formas.data || []).map((f) => <option key={f.id} value={f.id}>{f.forma_pagamento}</option>)}
           </select>
         </Field>
-        <Field label="Status inicial" hint="Entregue já lança a receita como paga.">
-          <select data-testid="status" value={venda.status_pedido} onChange={set("status_pedido")}>
-            {STATUS_NOVO.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </Field>
-        <Field label="Data e hora" hint="Em branco = agora.">
+        <Field label="Data e hora" hint="Em branco = agora. O pedido entra como Pendente.">
           <input data-testid="data" type="datetime-local" value={venda.data_hora_pedido} onChange={set("data_hora_pedido")} />
         </Field>
       </div>

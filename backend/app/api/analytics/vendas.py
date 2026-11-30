@@ -20,6 +20,8 @@ from utils.sql_manager import sql_manager
 from utils.tempo import params_tempo
 
 
+STATUS_INICIAL = "Pendente"
+
 # Próximos status possíveis a partir de cada status (Cancelado e Entregue são finais).
 TRANSICOES = {
     "Pendente": {"Confirmado", "Cancelado"},
@@ -200,8 +202,7 @@ def _tipo_movimentacao(db, nome: str) -> int:
 
 def criar_pedido(body) -> dict:
     quando = body.data_hora_pedido or datetime.now().replace(microsecond=0)
-    if body.status_pedido == "Cancelado":
-        raise HTTPException(422, "Um pedido novo não pode nascer cancelado.")
+    status = STATUS_INICIAL  # toda venda nasce Pendente; o status anda pelos botões da tela de Vendas
     ids = [i.fk_produto for i in body.itens]
     if len(set(ids)) != len(ids):
         raise HTTPException(422, "O mesmo produto aparece em mais de um item: junte as quantidades num item só.")
@@ -239,16 +240,13 @@ def criar_pedido(body) -> dict:
 
             db.execute(_q("inserir_pedido"), (numero, fk_tempo, body.fk_cliente, body.fk_canal_venda,
                                               body.fk_forma_pagamento, unidades, valor_itens, valor_frete,
-                                              body.status_pedido, quando))
+                                              status, quando))
             if cotacao:
                 opcao = cotacao["opcoes"][0]
-                enviado = body.status_pedido in ("Enviado", "Entregue")
-                entregue = body.status_pedido == "Entregue"
-                status_frete = "Entregue" if entregue else "Em Trânsito" if enviado else "Aguardando"
                 db.execute(_q("inserir_frete_pedido"), (
-                    numero, fk_tempo if enviado else None, fk_tempo if entregue else None, opcao["fk_transportadora"],
+                    numero, None, None, opcao["fk_transportadora"],
                     cotacao["fk_origem"], cotacao["fk_destino"], cotacao["peso_total_kg"], cotacao["volume_m3"],
-                    valor_frete, opcao["prazo_dias"], quando if entregue else None, status_frete))
+                    valor_frete, opcao["prazo_dias"], None, "Aguardando"))
             for n, item in enumerate(body.itens, start=1):
                 total_item = round(item.quantidade * item.valor_unitario, 2)
                 db.execute(_q("inserir_item"), (numero, n, fk_tempo, body.fk_cliente, item.fk_produto,
@@ -257,7 +255,7 @@ def criar_pedido(body) -> dict:
                 db.execute(_q("inserir_movimentacao"), (fk_tempo, item.fk_produto, tipo_venda, item.quantidade,
                                                         item.valor_unitario, total_item, quando))
 
-            status_receita = "Paga" if body.status_pedido == "Entregue" else "Confirmada"
+            status_receita = "Prevista"  # vira Confirmada quando o pedido é confirmado e Paga na entrega
             db.execute(_q("inserir_transacao"), (fk_tempo, body.fk_forma_pagamento, "Credito",
                                                  round(valor_itens + valor_frete, 2), status_receita,
                                                  f"Venda pedido #{numero}", quando))
@@ -275,7 +273,7 @@ def criar_pedido(body) -> dict:
             raise HTTPException(422, f"Cliente, canal ou forma de pagamento inexistente: {e.diag.message_detail}")
 
     return {"numero_pedido": numero, "valor_total": valor_itens, "valor_frete": valor_frete,
-            "qtd_itens": unidades, "status_pedido": body.status_pedido,
+            "qtd_itens": unidades, "status_pedido": status,
             "transportadora": cotacao["opcoes"][0]["transportadora"] if cotacao else None,
             "prazo_dias": cotacao["opcoes"][0]["prazo_dias"] if cotacao else None}
 
@@ -298,6 +296,8 @@ def atualizar_status(numero: int, novo: str) -> dict:
             elif novo == "Cancelado":
                 db.execute(_q("frete_cancelar_nao_enviado"), (numero,))
                 db.execute(_q("frete_devolver"), (numero,))
+            if novo == "Confirmado":
+                db.execute(_q("status_receita_pedido"), ("Confirmada", f"Venda pedido #{numero}"))
             if novo == "Entregue":
                 db.execute(_q("status_receita_pedido"), ("Paga", f"Venda pedido #{numero}"))
             if novo == "Cancelado":
