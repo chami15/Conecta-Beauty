@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { I } from "../components/icons";
-import { Card, KPI, Drawer, Field, ErrorCard, AvisoSucesso, ErrorState, LoadingState, Pagination, useApi, fmt, parseNum } from "../components/ui";
+import { YEAR_OPTIONS, createAnalysisFilter, periodoDoFiltro } from "../utils/time";
+import { Card, KPI, Drawer, Field, ErrorCard, AvisoSucesso, AnalysisFilter, ErrorState, LoadingState, Pagination, useApi, fmt, parseNum } from "../components/ui";
 import { api } from "../api";
 import CompraDrawer from "../components/CompraDrawer";
 
@@ -36,15 +37,13 @@ export default function FinanceiroContas() {
   const [baixa, setBaixa] = useState(null);   // conta sendo baixada
   const [nova, setNova] = useState(false);
   const [compra, setCompra] = useState(false);
-  const [periodo, setPeriodo] = useState({ de: "", ate: "" });
+  const [periodoF, setPeriodoF] = useState(createAnalysisFilter(""));  // Tudo / Ano / Mês, igual ao Início
+  const periodo = periodoDoFiltro(periodoF);
   const [categoria, setCategoria] = useState("");
-  const periodoInvalido = periodo.de && periodo.ate && periodo.de > periodo.ate;
 
   const resumo = useApi(() => api.financeiro.contas.resumo(), [reload]);
   const contas = useApi(
-    () => periodoInvalido
-      ? Promise.reject(Object.assign(new Error("A data inicial é depois da data final. Ajuste o período."), { status: 422 }))
-      : api.financeiro.contas.list(tipo, situacao, page, PAGE_SIZE, { de: periodo.de, ate: periodo.ate, categoria }),
+    () => api.financeiro.contas.list(tipo, situacao, page, PAGE_SIZE, { de: periodo.de, ate: periodo.ate, categoria }),
     [tipo, situacao, page, reload, periodo.de, periodo.ate, categoria],
   );
   const categorias = useApi(() => api.financeiro.contas.categorias(), []);
@@ -106,7 +105,10 @@ export default function FinanceiroContas() {
               onClick={() => {
                 setSituacao(c.id);
                 // "no mês": abre o extrato já filtrado do dia 1 até hoje
-                setPeriodo(c.mes ? { de: hojeISO().slice(0, 8) + "01", ate: hojeISO() } : { de: "", ate: "" });
+                const hoje = new Date();
+                setPeriodoF(c.mes
+                  ? { scope: "month", year: String(hoje.getFullYear()), month: String(hoje.getMonth() + 1) }
+                  : createAnalysisFilter(""));
               }}
               data-testid={`card-${c.id}`}>
               <KPI label={c.mes ? c.label : `${c.label} · a ${tipo}`} value={fmt.brl(c.valor)} footnote={`${fmt.int(c.qtd)} conta(s)`} />
@@ -130,8 +132,7 @@ export default function FinanceiroContas() {
           ))}
         </div>
         <div className="row filtros-contas" style={{ padding: "0 20px 12px", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label className="filtro-campo">De<input type="date" data-testid="filtro-de" value={periodo.de} onChange={(e) => setPeriodo((p) => ({ ...p, de: e.target.value }))} /></label>
-          <label className="filtro-campo">Até<input type="date" data-testid="filtro-ate" value={periodo.ate} onChange={(e) => setPeriodo((p) => ({ ...p, ate: e.target.value }))} /></label>
+          <div className="filtro-campo" data-testid="contas-periodo">{liquidadas ? "Pago / recebido em" : "Vencimento"}<AnalysisFilter value={periodoF} onChange={setPeriodoF} yearOptions={[new Date().getFullYear() + 1, ...YEAR_OPTIONS]} /></div>
           <label className="filtro-campo">Categoria
             <select data-testid="filtro-categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
               <option value="">Todas</option>
@@ -140,8 +141,8 @@ export default function FinanceiroContas() {
               {(categorias.data?.[tipo] || []).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
-          {(periodo.de || periodo.ate || categoria) && (
-            <button className="btn ghost" style={{ fontSize: 12, padding: "6px 10px" }} onClick={() => { setPeriodo({ de: "", ate: "" }); setCategoria(""); }}>Limpar filtros</button>
+          {(periodo.de || categoria) && (
+            <button className="btn ghost" style={{ fontSize: 12, padding: "6px 10px" }} onClick={() => { setPeriodoF(createAnalysisFilter("")); setCategoria(""); }}>Limpar filtros</button>
           )}
         </div>
         {contas.loading && !contas.data ? <LoadingState /> : contas.error ? <div style={{ padding: "0 20px 16px" }}><ErrorState msg={contas.error} onRetry={contas.reload} /></div> : (

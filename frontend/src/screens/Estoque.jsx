@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { I } from "../components/icons";
 import {
-  Card, ManageDropdown, CrudToolbar, DataTable, Drawer, Field, ErrorCard, SearchSelect,
+  Card, SegmentedNav, CrudToolbar, DataTable, Drawer, Field, ErrorCard, SearchSelect,
   useApi, LoadingState, ErrorState, Pagination, StockLevel, fmt, lerNumero,
 } from "../components/ui";
 import { api } from "../api";
@@ -144,13 +144,12 @@ export default function Estoque({ dateFrom, dateTo }) {
 
   const sideItems = [
     { id: "painel", label: "Painel do dia", icon: <I.chart size={15} /> },
-    { section: "Gerenciar" },
-    { id: "produtos", label: "Produtos em Estoque", icon: <I.box size={15} /> },
+    { id: "produtos", label: "Produtos em estoque", icon: <I.box size={15} /> },
     { id: "movimentacoes", label: "Movimentações", icon: <I.layers size={15} /> },
   ];
 
   const titleMap = {
-    painel: "Painel do estoque", produtos: "Produtos em Estoque",
+    painel: "Painel do estoque", produtos: "Produtos em estoque",
     movimentacoes: "Movimentações", fretes: "Fretes", transportadoras: "Transportadoras",
   };
 
@@ -166,16 +165,11 @@ export default function Estoque({ dateFrom, dateTo }) {
       <div className="screen-pad screen-anim">
         <div className="screen-header">
           <div>
-            <div className="screen-eyebrow">04 · Estoque</div>
+            <div className="screen-eyebrow">05 · Estoque</div>
             <div className="screen-title">{titleMap[route]}</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            {route !== "painel" && (
-              <button className="btn ghost" onClick={() => setRoute("painel")}>
-                <I.arrowLeft size={13} /> Voltar ao painel
-              </button>
-            )}
-            <ManageDropdown items={sideItems} value={route} onChange={setRoute} />
+            <SegmentedNav items={sideItems} value={route} onChange={setRoute} />
           </div>
         </div>
         {route === "painel"

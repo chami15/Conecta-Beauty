@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo } from "react";
 import { I } from "../components/icons";
 import {
-  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, ErrorCard, AvisoSucesso, Pagination, useApi, useBuscaRemota, fmt, parseNum,
+  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, ErrorCard, AvisoSucesso, Pagination, AnalysisFilter, useApi, useBuscaRemota, fmt, parseNum,
 } from "../components/ui";
+import { YEAR_OPTIONS, createAnalysisFilter, periodoDoFiltro } from "../utils/time";
 import { api } from "../api";
 import "../css/Vendas.css";
 
@@ -10,6 +11,8 @@ import "../css/Vendas.css";
 // A visão gerencial (análises, comparativos) fica no Power BI.
 
 const STATUS = ["Pendente", "Confirmado", "Enviado", "Entregue", "Cancelado"];
+// Texto do botão que leva a cada status (verbo: o que o funcionário está fazendo).
+const ACAO_STATUS = { Confirmado: "Confirmar", Enviado: "Enviar", Entregue: "Marcar entregue" };
 const STATUS_TOM = { Pendente: "warn", Confirmado: "accent", Enviado: "accent", Entregue: "pos", Cancelado: "neg" };
 const PAGE_SIZE = 15;
 
@@ -35,25 +38,23 @@ export default function Vendas() {
   const [detalhe, setDetalhe] = useState(null);
   const [aviso, setAviso] = useState(null);
 
-  const [filtros, setFiltros] = useState({ de: "", ate: "", canal: "", busca: "" });
+  const [filtros, setFiltros] = useState({ canal: "", busca: "" });
+  const [periodoF, setPeriodoF] = useState(createAnalysisFilter(""));  // Tudo / Ano / Mês, igual ao Início
+  const periodo = periodoDoFiltro(periodoF);
   const [busca, setBusca] = useState("");
   useEffect(() => { const t = setTimeout(() => setBusca(filtros.busca.trim()), 300); return () => clearTimeout(t); }, [filtros.busca]);
-  const datasInvertidas = filtros.de && filtros.ate && filtros.de > filtros.ate;
   const canaisFiltro = useApi(() => api.admin.canais.list(), []);
   const pedidos = useApi(
-    () => datasInvertidas
-      ? Promise.reject(Object.assign(new Error("A data inicial é depois da data final. Ajuste o período."), { status: 422 }))
-      : api.vendas.pedidos(page, PAGE_SIZE, statusFiltro, { de: filtros.de, ate: filtros.ate, canal: filtros.canal, search: busca }),
-    [page, statusFiltro, reload, filtros.de, filtros.ate, filtros.canal, busca],
+    () => api.vendas.pedidos(page, PAGE_SIZE, statusFiltro, { de: periodo.de, ate: periodo.ate, canal: filtros.canal, search: busca }),
+    [page, statusFiltro, reload, periodo.de, periodo.ate, filtros.canal, busca],
   );
-  useEffect(() => { setPage(1); }, [statusFiltro, filtros.de, filtros.ate, filtros.canal, busca]);
-  const temFiltro = filtros.de || filtros.ate || filtros.canal || filtros.busca;
+  useEffect(() => { setPage(1); }, [statusFiltro, periodo.de, periodo.ate, filtros.canal, busca]);
+  const temFiltro = periodo.de || filtros.canal || filtros.busca;
   const setF = (k) => (e) => setFiltros((f) => ({ ...f, [k]: e.target.value }));
 
   const recarregar = () => setReload((r) => r + 1);
   const resumo = pedidos.data?.resumo_status || {};
   const emAberto = (resumo.Pendente || 0) + (resumo.Confirmado || 0) + (resumo.Enviado || 0);
-  const valores = pedidos.data?.resumo_valores || {};
 
   const mudarStatus = async (numero, novo) => {
     if (novo === "Cancelado" && !window.confirm(`Cancelar o pedido #${numero}? Os itens voltam ao estoque e a receita é cancelada.`)) return;
@@ -76,7 +77,7 @@ export default function Vendas() {
       <div className="screen-pad screen-anim">
         <div className="screen-header">
           <div>
-            <div className="screen-eyebrow">Operação · dia a dia</div>
+            <div className="screen-eyebrow">02 · Vendas</div>
             <div className="screen-title">Vendas</div>
           </div>
           <button className="btn primary" data-testid="nova-venda" onClick={() => setNovaAberta(true)}>
@@ -93,12 +94,11 @@ export default function Vendas() {
             { id: "Pendente", label: "Pendentes", qtd: resumo.Pendente, nota: "aguardando confirmação" },
             { id: "Confirmado", label: "A enviar", qtd: resumo.Confirmado, nota: "confirmados, ainda não enviados" },
             { id: "Enviado", label: "Em trânsito", qtd: resumo.Enviado, nota: "enviados, aguardando entrega" },
-            { id: "Entregue", label: "Entregues", qtd: resumo.Entregue, valor: valores.Entregue, nota: "concluídos e pagos" },
+            { id: "Entregue", label: "Entregues", qtd: resumo.Entregue, nota: "concluídos e pagos" },
           ].map((c) => (
             <button key={c.id} className={"card-botao" + (statusFiltro === c.id ? " ativo" : "")} data-testid={`card-${c.id}`}
               onClick={() => setStatusFiltro(statusFiltro === c.id ? "" : c.id)} title="Clique para filtrar a lista">
-              <KPI label={c.label} value={c.valor !== undefined ? fmt.brl(c.valor) : fmt.int(c.qtd)}
-                footnote={c.valor !== undefined ? `${fmt.int(c.qtd)} pedido(s) · ${c.nota}` : c.nota} />
+              <KPI label={c.label} value={fmt.int(c.qtd)} footnote={c.nota} />
             </button>
           ))}
         </div>
@@ -110,15 +110,14 @@ export default function Vendas() {
         >
           <div className="row filtros-pedidos" style={{ padding: "0 20px 12px", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
             <label className="filtro-campo">Buscar<input data-testid="busca-pedido" placeholder="Cliente ou nº do pedido" value={filtros.busca} onChange={setF("busca")} /></label>
-            <label className="filtro-campo">De<input type="date" data-testid="pedidos-de" value={filtros.de} onChange={setF("de")} /></label>
-            <label className="filtro-campo">Até<input type="date" data-testid="pedidos-ate" value={filtros.ate} onChange={setF("ate")} /></label>
+            <div className="filtro-campo" data-testid="pedidos-periodo">Período<AnalysisFilter value={periodoF} onChange={setPeriodoF} yearOptions={YEAR_OPTIONS} /></div>
             <label className="filtro-campo">Canal
               <select data-testid="pedidos-canal" value={filtros.canal} onChange={setF("canal")}>
                 <option value="">Todos</option>
                 {(canaisFiltro.data || []).map((c) => <option key={c.id} value={c.id}>{c.canal_venda}</option>)}
               </select>
             </label>
-            {temFiltro && <button className="btn ghost" style={{ fontSize: 12, padding: "6px 10px" }} onClick={() => setFiltros({ de: "", ate: "", canal: "", busca: "" })}>Limpar filtros</button>}
+            {temFiltro && <button className="btn ghost" style={{ fontSize: 12, padding: "6px 10px" }} onClick={() => { setFiltros({ canal: "", busca: "" }); setPeriodoF(createAnalysisFilter("")); }}>Limpar filtros</button>}
           </div>
           <div className="row filtro-status" style={{ padding: "0 20px 12px", gap: 6, flexWrap: "wrap" }}>
             {["", ...STATUS].map((s) => (
@@ -198,8 +197,9 @@ function AcoesStatus({ pedido, onMudar }) {
   return (
     <div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
       {avancar.map((s) => (
-        <button key={s} className="btn" style={{ fontSize: 11, padding: "4px 8px" }} onClick={() => onMudar(pedido.numero_pedido, s)}>
-          <I.arrowRight size={11} /> {s}
+        <button key={s} className="btn" style={{ fontSize: 11, padding: "4px 8px" }} onClick={() => onMudar(pedido.numero_pedido, s)}
+          title={`Passar o pedido para ${s}`}>
+          <I.arrowRight size={11} /> {ACAO_STATUS[s] || s}
         </button>
       ))}
       {podeCancelar && (

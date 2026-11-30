@@ -63,3 +63,13 @@ export function formatAnalysisWindow(filter) {
 
   return "Todo o histórico";
 }
+
+// Período do filtro (Tudo / Ano / Mês) como datas de/até (AAAA-MM-DD) para as listas.
+export function periodoDoFiltro(filter) {
+  const p = toApiTimeParams(filter);
+  if (!p.ano) return { de: "", ate: "" };
+  const dois = (n) => String(n).padStart(2, "0");
+  if (!p.mes) return { de: `${p.ano}-01-01`, ate: `${p.ano}-12-31` };
+  const ultimo = new Date(p.ano, p.mes, 0).getDate();
+  return { de: `${p.ano}-${dois(p.mes)}-01`, ate: `${p.ano}-${dois(p.mes)}-${dois(ultimo)}` };
+}

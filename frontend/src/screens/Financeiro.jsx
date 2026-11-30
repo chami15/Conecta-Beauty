@@ -19,7 +19,7 @@ export default function Financeiro() {
     <div className="screen-pad screen-anim">
       <div className="screen-header">
         <div>
-          <div className="screen-eyebrow">03 · Financeiro</div>
+          <div className="screen-eyebrow">04 · Financeiro</div>
           <div className="screen-title">{aba === "contas" ? "Contas a receber e a pagar" : "DRE e lucratividade"}</div>
         </div>
         <SegmentedNav items={ABAS} value={aba} onChange={setAba} />

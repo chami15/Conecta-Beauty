@@ -442,3 +442,17 @@
   color: var(--fg-4);
   font-size: 12px;
 }
+
+/* ── Telas estreitas (celular / tablet): menu não passa por cima da marca e o cabeçalho quebra linha ── */
+@media (max-width: 900px) {
+  :root { --topbar-h: 104px; }
+  .topbar { flex-direction: column; align-items: stretch; justify-content: center; gap: 6px; padding: 10px 12px; }
+  .topbar-brand { position: static; }
+  .topnav { overflow-x: auto; scrollbar-width: none; }
+  .topnav::-webkit-scrollbar { display: none; }
+  .topnav a { padding: 6px 12px; }
+  .screen-header { flex-wrap: wrap; }
+  .screen-header > :last-child { max-width: 100%; }
+  .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg::-webkit-scrollbar { display: none; }
+}

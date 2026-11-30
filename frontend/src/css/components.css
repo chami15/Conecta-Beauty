@@ -567,3 +567,4 @@
 .card-botao:hover { border-color: var(--line-2); }
 .card-botao.ativo { border-top-color: var(--accent); background: var(--accent-bg); }
 .card-botao:focus-visible { outline: 3px solid var(--accent-bg); }
+.filtro-campo .analysis-filter { text-transform: none; letter-spacing: 0; font-weight: 400; }

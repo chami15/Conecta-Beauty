@@ -542,11 +542,14 @@ export const AnalysisFilter = ({ value, onChange, yearOptions = [], monthOptions
   const year = value?.year ?? "";
   const month = value?.month ?? "";
 
+  // Ao trocar para Ano ou Mês já vem o ano/mês atual: um clique e o filtro está valendo.
   const setScope = (nextScope) => {
+    const hoje = new Date();
     onChange?.((prev) => ({
       ...prev,
       scope: nextScope,
-      month: nextScope === "month" ? prev.month : "",
+      year: nextScope === "all" ? prev.year : (prev.year || String(hoje.getFullYear())),
+      month: nextScope === "month" ? (prev.month || String(hoje.getMonth() + 1)) : "",
     }));
   };
 
@@ -773,7 +776,6 @@ export const CrudToolbar = ({
       <div className="toolbar-search">
         <I.search size={14} />
         <input placeholder={searchPlaceholder} value={q} onChange={handleChange} />
-        <span className="kbd">⌘K</span>
       </div>
       {filterContent && (
         <div className="toolbar-filter-wrap" ref={filterRef}>
