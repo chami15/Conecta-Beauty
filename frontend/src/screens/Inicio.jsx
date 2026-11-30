@@ -186,8 +186,9 @@ export default function Inicio() {
             />
           </Card>
           <Card compact>
-            <KPI label="Pedidos" value={fmt.int(totalPedidos)}
+            <KPI label="Pedidos entregues" value={fmt.int(totalPedidos)}
               delta={deltaPedidos}
+              footnote={`de ${fmt.int(k.pedidos_validos)} pedidos (sem cancelados)`}
             />
           </Card>
           <Card compact>

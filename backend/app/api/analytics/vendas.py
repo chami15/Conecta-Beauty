@@ -81,9 +81,12 @@ def listar_pedidos(page: int, page_size: int, status: str | None, de=None, ate=N
     f = {"status": status, "de": de, "ate": ate, "canal": canal, "busca": busca, "like": f"%{busca}%"}
     rows = executar_query("pedidos:listar_pedidos", params={**f, "limite": page_size, "offset": (page - 1) * page_size})
     total = executar_query("pedidos:total_pedidos", params=f)
-    resumo = {r["status_pedido"]: int(r["quantidade"]) for r in executar_query("pedidos:resumo_status", params=f)}
+    linhas = executar_query("pedidos:resumo_status", params=f)
+    resumo = {r["status_pedido"]: int(r["quantidade"]) for r in linhas}
+    valores = {r["status_pedido"]: float(r["valor"] or 0) for r in linhas}
     return {"data": [_fmt_pedido(r) for r in rows], "total": int(total[0]["total"]),
-            "page": page, "page_size": page_size, "resumo_status": resumo}
+            "page": page, "page_size": page_size, "resumo_status": resumo,
+            "resumo_valores": valores}
 
 
 def buscar_pedido(numero: int) -> dict:

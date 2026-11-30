@@ -50,3 +50,8 @@
 .cotacao-op.ativa { border-color: var(--accent); background: var(--accent-bg); }
 .cotacao-op input { accent-color: var(--accent); margin: 0; }
 .cotacao-op b { font-variant-numeric: tabular-nums; }
+
+/* Cards de status (clicáveis) */
+.grid-5-op { display: grid; gap: 16px; grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 1100px) { .grid-5-op { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px)  { .grid-5-op { grid-template-columns: 1fr 1fr; } }

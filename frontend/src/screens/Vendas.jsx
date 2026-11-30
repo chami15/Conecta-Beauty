@@ -53,6 +53,7 @@ export default function Vendas() {
   const recarregar = () => setReload((r) => r + 1);
   const resumo = pedidos.data?.resumo_status || {};
   const emAberto = (resumo.Pendente || 0) + (resumo.Confirmado || 0) + (resumo.Enviado || 0);
+  const valores = pedidos.data?.resumo_valores || {};
 
   const mudarStatus = async (numero, novo) => {
     if (novo === "Cancelado" && !window.confirm(`Cancelar o pedido #${numero}? Os itens voltam ao estoque e a receita é cancelada.`)) return;
@@ -86,11 +87,20 @@ export default function Vendas() {
         {aviso?.erro && <ErrorCard erro={aviso.erro} onClose={() => setAviso(null)} />}
         {aviso && !aviso.erro && <AvisoSucesso texto={aviso.texto} onClose={() => setAviso(null)} />}
 
-        <div className="grid grid-4" style={{ marginBottom: 16 }}>
-          <Card compact><KPI label="Pedidos em aberto" value={fmt.int(emAberto)} footnote="pendentes + confirmados + enviados" /></Card>
-          <Card compact><KPI label="Pendentes" value={fmt.int(resumo.Pendente)} footnote="aguardando confirmação" /></Card>
-          <Card compact><KPI label="A enviar" value={fmt.int(resumo.Confirmado)} footnote="confirmados, ainda não enviados" /></Card>
-          <Card compact><KPI label="Em trânsito" value={fmt.int(resumo.Enviado)} footnote="enviados, aguardando entrega" /></Card>
+        <div className="grid grid-5-op" style={{ marginBottom: 16 }}>
+          {[
+            { id: "abertos", label: "Pedidos em aberto", qtd: emAberto, nota: "pendentes + a enviar + em trânsito" },
+            { id: "Pendente", label: "Pendentes", qtd: resumo.Pendente, nota: "aguardando confirmação" },
+            { id: "Confirmado", label: "A enviar", qtd: resumo.Confirmado, nota: "confirmados, ainda não enviados" },
+            { id: "Enviado", label: "Em trânsito", qtd: resumo.Enviado, nota: "enviados, aguardando entrega" },
+            { id: "Entregue", label: "Entregues", qtd: resumo.Entregue, valor: valores.Entregue, nota: "concluídos e pagos" },
+          ].map((c) => (
+            <button key={c.id} className={"card-botao" + (statusFiltro === c.id ? " ativo" : "")} data-testid={`card-${c.id}`}
+              onClick={() => setStatusFiltro(statusFiltro === c.id ? "" : c.id)} title="Clique para filtrar a lista">
+              <KPI label={c.label} value={c.valor !== undefined ? fmt.brl(c.valor) : fmt.int(c.qtd)}
+                footnote={c.valor !== undefined ? `${fmt.int(c.qtd)} pedido(s) · ${c.nota}` : c.nota} />
+            </button>
+          ))}
         </div>
 
         <Card

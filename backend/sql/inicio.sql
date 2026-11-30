@@ -7,7 +7,10 @@ WHERE (%s IS NULL OR t.ano = %s)
   AND (%s IS NULL OR t.mes = %s);
 
 --QUERY: total_pedidos
-SELECT COUNT(DISTINCT p.numero_pedido) AS total_pedidos
+-- total_pedidos = pedidos ENTREGUES (concluídos, viraram dinheiro); os outros dois para a legenda.
+SELECT COUNT(DISTINCT p.numero_pedido) FILTER (WHERE p.status_pedido = 'Entregue')  AS total_pedidos,
+       COUNT(DISTINCT p.numero_pedido) FILTER (WHERE p.status_pedido <> 'Cancelado') AS pedidos_validos,
+       COUNT(DISTINCT p.numero_pedido)                                               AS pedidos_todos
 FROM financeiro.fato_pedido p
 JOIN geral.dim_tempo t ON p.fk_tempo = t.id_tempo
 WHERE (%s IS NULL OR t.ano = %s)

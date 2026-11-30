@@ -50,7 +50,8 @@ FROM financeiro.fato_pedido p
 JOIN administrativo.dim_clientes c ON c.id_cliente = p.fk_cliente
 JOIN administrativo.dim_canal_venda cv ON cv.id_canal_venda = p.fk_canal_venda
 JOIN financeiro.dim_forma_pagamento fp ON fp.id_forma_pagamento = p.fk_forma_pagamento
-WHERE (%(status)s::text IS NULL OR p.status_pedido = %(status)s)
+WHERE (%(status)s::text IS NULL OR p.status_pedido = %(status)s
+       OR (%(status)s = 'abertos' AND p.status_pedido IN ('Pendente', 'Confirmado', 'Enviado')))
   AND (%(de)s::date IS NULL OR p.data_hora_pedido >= %(de)s::date)
   AND (%(ate)s::date IS NULL OR p.data_hora_pedido < %(ate)s::date + 1)
   AND (%(canal)s::int IS NULL OR p.fk_canal_venda = %(canal)s::int)
@@ -62,7 +63,8 @@ LIMIT %(limite)s OFFSET %(offset)s;
 SELECT COUNT(*) AS total
 FROM financeiro.fato_pedido p
 JOIN administrativo.dim_clientes c ON c.id_cliente = p.fk_cliente
-WHERE (%(status)s::text IS NULL OR p.status_pedido = %(status)s)
+WHERE (%(status)s::text IS NULL OR p.status_pedido = %(status)s
+       OR (%(status)s = 'abertos' AND p.status_pedido IN ('Pendente', 'Confirmado', 'Enviado')))
   AND (%(de)s::date IS NULL OR p.data_hora_pedido >= %(de)s::date)
   AND (%(ate)s::date IS NULL OR p.data_hora_pedido < %(ate)s::date + 1)
   AND (%(canal)s::int IS NULL OR p.fk_canal_venda = %(canal)s::int)
@@ -70,7 +72,8 @@ WHERE (%(status)s::text IS NULL OR p.status_pedido = %(status)s)
 
 --QUERY: resumo_status
 -- Contagem por status com os mesmos filtros (menos o de status), para os botões de filtro.
-SELECT p.status_pedido, COUNT(*) AS quantidade
+SELECT p.status_pedido, COUNT(*) AS quantidade,
+       SUM(COALESCE(p.valor_total, 0) + COALESCE(p.valor_frete, 0)) AS valor
 FROM financeiro.fato_pedido p
 JOIN administrativo.dim_clientes c ON c.id_cliente = p.fk_cliente
 WHERE (%(de)s::date IS NULL OR p.data_hora_pedido >= %(de)s::date)

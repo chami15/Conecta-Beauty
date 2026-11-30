@@ -15,6 +15,8 @@ def get_kpis(ano=None, mes=None) -> dict:
     return {
         "faturamento_total": float(faturamento[0]["total_faturamento"]) if faturamento else 0.0,
         "total_pedidos": int(pedidos[0]["total_pedidos"]) if pedidos else 0,
+        "pedidos_validos": int(pedidos[0]["pedidos_validos"] or 0) if pedidos else 0,
+        "pedidos_todos": int(pedidos[0]["pedidos_todos"] or 0) if pedidos else 0,
         "ticket_medio": float(ticket[0]["ticket_medio"]) if ticket else 0.0,
         "clientes_ativos": int(clientes[0]["clientes_ativos"]) if clientes else 0,
     }
