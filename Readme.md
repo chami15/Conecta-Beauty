@@ -79,15 +79,21 @@ O frontend é a ferramenta do dia a dia dos funcionários; as análises para a g
   `fato_venda` (um registro por item), saída de estoque "Venda" (o trigger `trg_atualizar_saldo` recusa
   venda sem saldo), receita "Venda pedido #N" e custo "CMV pedido #N" em `fato_transacao_financeira`.
   Entregar marca a receita como paga; cancelar devolve os itens ao estoque e cancela as transações.
+  **Frete:** ao escolher "Enviar por transportadora", o sistema cota todas as transportadoras ativas
+  (preço e prazo) para a cidade do cliente: valor = (peso × R$/kg + unidades × R$/volume) × distância
+  (mesma cidade ×1; mesmo estado ×1,2; mesma região ×1,5; outra região ×2). O frete é gravado com a venda
+  e acompanha o pedido (Enviado → Em Trânsito, Entregue → Entregue, cancelado → removido ou Devolvido).
   API: `/api/vendas` (consultas em `backend/sql/pedidos.sql`).
 - **Financeiro:** contas a receber e a pagar (vencidas, hoje, próximos 7 dias, em aberto) e o extrato
   do que foi pago/recebido, com filtro de data e categoria. As despesas (folha, impostos, aluguel,
   provisões...) são lançadas em Contas a pagar com categoria e alimentam o **DRE** (receita, CMV, lucro
   bruto, despesas e resultado, mês a mês). API: `/api/financeiro/contas` e `/api/financeiro/dre`.
-- **Administrativo:** cadastros de clientes, produtos, fornecedores, canais e formas de pagamento,
+- **Administrativo:** cadastros de clientes, produtos, fornecedores, canais, formas de pagamento e
+  transportadoras (com as tarifas usadas no frete),
   com busca e filtros feitos no banco.
 - **Estoque:** painel do dia com os produtos a repor (entrada de compra em um clique) e as entregas em
-  andamento (avançar status do frete); cadastros de movimentações, fretes e transportadoras no menu.
+  andamento (o status acompanha o pedido); produtos em estoque e movimentações no menu. Toda venda gera
+  a saída "Venda" e todo cancelamento a entrada "Devolução Cliente" em movimentações.
 - **Faturamento:** pedido cancelado não conta como faturamento em nenhuma tela, nos cubos nem na gold.
 - **Erros:** o backend traduz erros do banco em mensagens claras (`backend/utils/erros.py`) e a tela mostra
   um cartão com o que aconteceu e o que fazer (401, 403, 404, 409, 422, 500, 503, sem conexão...).

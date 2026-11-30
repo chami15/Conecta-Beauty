@@ -18,6 +18,7 @@ const itemVazio = () => ({ key: Math.random().toString(36).slice(2), fk_produto:
 const vendaVazia = () => ({
   fk_cliente: "", fk_canal_venda: "", fk_forma_pagamento: "", status_pedido: "Confirmado",
   valor_frete: "", data_hora_pedido: "", itens: [itemVazio()],
+  entrega: "transportadora", fk_transportadora: "", fk_destino: "",
 });
 const num = (v) => {
   const n = parseNum(v);
@@ -169,7 +170,7 @@ export default function Vendas() {
             setNovaAberta(false);
             setStatusFiltro("");
             setPage(1);
-            setAviso({ tom: "pos", texto: `Pedido #${r.numero_pedido} registrado: ${r.qtd_itens} un., ${fmt.brl(r.valor_total + r.valor_frete)} (${r.status_pedido}).` });
+            setAviso({ tom: "pos", texto: `Pedido #${r.numero_pedido} registrado: ${r.qtd_itens} un., ${fmt.brl(r.valor_total + r.valor_frete)} (${r.status_pedido})${r.transportadora ? ` · ${r.transportadora}, ${r.prazo_dias} dia(s)` : ""}.` });
             recarregar();
           }}
         />
@@ -224,6 +225,14 @@ function DetalhePedido({ pedido, onMudar }) {
           ))}
         </tbody>
       </table>
+      {pedido.frete ? (
+        <div className="resumo-op" style={{ marginBottom: 12 }}>
+          <div><span>Transportadora</span><b>{pedido.frete.transportadora}</b></div>
+          <div><span>Destino</span><b>{pedido.frete.destino || "—"}</b></div>
+          <div><span>Status da entrega</span><b>{pedido.frete.status_frete}</b></div>
+          <div><span>Prazo</span><b>{pedido.frete.prazo_dias} dia(s){pedido.frete.data_envio ? ` · enviado ${new Date(pedido.frete.data_envio + "T00:00:00").toLocaleDateString("pt-BR")}` : ""}</b></div>
+        </div>
+      ) : <div className="hint" style={{ marginBottom: 12 }}>Sem transportadora (retirada na loja ou frete manual).</div>}
       <ResumoValores itens={pedido.valor_total} frete={pedido.valor_frete} total={total} />
       <div style={{ marginTop: 16 }}><AcoesStatus pedido={pedido} onMudar={onMudar} /></div>
     </>
@@ -247,6 +256,47 @@ function NovaVenda({ onClose, onCriada }) {
   const formas = useApi(() => api.financeiro.formasPagamento.list(), []);
   const clientes = useBuscaRemota((t) => api.vendas.clientes(t).then((l) => l.map((c) => ({ ...c, id: c.id_cliente }))));
   const produtos = useBuscaRemota((t) => api.vendas.produtos(t).then((l) => l.map((p) => ({ ...p, id: p.id_produto }))));
+  const cidades = useBuscaRemota((t) => api.admin.localizacoes(t, 30));
+  const [cotacao, setCotacao] = useState(null);
+  const [cotErro, setCotErro] = useState(null);
+  const [cotando, setCotando] = useState(false);
+  const [trocarDestino, setTrocarDestino] = useState(false);
+  const porTransportadora = venda.entrega === "transportadora";
+
+  // Cotação automática: muda cliente, destino ou itens -> recalcula o frete de cada transportadora.
+  const itensCotacao = venda.itens
+    .filter((i) => i.fk_produto && Math.trunc(num(i.quantidade)) > 0)
+    .map((i) => ({ fk_produto: Number(i.fk_produto), quantidade: Math.trunc(num(i.quantidade)) }));
+  const chaveCotacao = JSON.stringify([venda.fk_cliente, venda.fk_destino, itensCotacao]);
+  useEffect(() => {
+    if (!porTransportadora || !venda.fk_cliente || itensCotacao.length === 0) { setCotacao(null); setCotErro(null); return undefined; }
+    let ativo = true;
+    setCotando(true);
+    const t = setTimeout(async () => {
+      try {
+        const c = await api.vendas.cotarFrete({
+          fk_cliente: Number(venda.fk_cliente),
+          fk_localizacao_destino: venda.fk_destino ? Number(venda.fk_destino) : null,
+          itens: itensCotacao,
+        });
+        if (!ativo) return;
+        setCotacao(c);
+        setCotErro(null);
+        setVenda((v) => (c.opcoes.some((o) => String(o.fk_transportadora) === String(v.fk_transportadora))
+          ? v : { ...v, fk_transportadora: c.opcoes[0] ? String(c.opcoes[0].fk_transportadora) : "" }));
+      } catch (e) {
+        if (!ativo) return;
+        setCotacao(null);
+        setCotErro(e);
+        if (e.status === 422 && /cidade/i.test(e.message)) setTrocarDestino(true);
+      } finally {
+        if (ativo) setCotando(false);
+      }
+    }, 400);
+    return () => { ativo = false; clearTimeout(t); };
+  }, [chaveCotacao, porTransportadora]);
+  const opcaoEscolhida = cotacao?.opcoes.find((o) => String(o.fk_transportadora) === String(venda.fk_transportadora));
+  const freteAtual = porTransportadora ? (opcaoEscolhida?.valor_frete ?? 0) : num(venda.valor_frete);
 
   const set = (k) => (e) => setVenda((v) => ({ ...v, [k]: e?.target ? e.target.value : e }));
   const setItem = (key, campo, valor) => setVenda((v) => ({
@@ -268,16 +318,21 @@ function NovaVenda({ onClose, onCriada }) {
       const p = produtos.porId(i.fk_produto);
       if (p) custo += q * p.custo_unitario;
     });
-    return { itens, custo, frete: num(venda.valor_frete), total: itens + num(venda.valor_frete) };
-  }, [venda]);
+    return { itens, custo, frete: freteAtual, total: itens + freteAtual };
+  }, [venda, freteAtual]);
 
   // Mesmas regras do backend, para avisar antes de enviar.
   const validar = () => {
     if (!venda.fk_cliente) return "Escolha o cliente.";
     if (!venda.fk_canal_venda) return "Escolha o canal de venda.";
     if (!venda.fk_forma_pagamento) return "Escolha a forma de pagamento.";
-    if (String(venda.valor_frete).trim() && Number.isNaN(parseNum(venda.valor_frete))) return "Frete inválido: use só números (ex.: 25,90).";
-    if (num(venda.valor_frete) < 0) return "O frete não pode ser negativo.";
+    if (porTransportadora) {
+      if (cotando) return "Aguarde: calculando o frete.";
+      if (!opcaoEscolhida) return "Escolha a transportadora (ou marque Retirada na loja).";
+    } else {
+      if (String(venda.valor_frete).trim() && Number.isNaN(parseNum(venda.valor_frete))) return "Frete inválido: use só números (ex.: 25,90).";
+      if (num(venda.valor_frete) < 0) return "O frete não pode ser negativo.";
+    }
     const vistos = new Set();
     for (const [n, i] of venda.itens.entries()) {
       const rotulo = `Item ${n + 1}`;
@@ -305,7 +360,9 @@ function NovaVenda({ onClose, onCriada }) {
         fk_canal_venda: Number(venda.fk_canal_venda),
         fk_forma_pagamento: Number(venda.fk_forma_pagamento),
         status_pedido: venda.status_pedido,
-        valor_frete: num(venda.valor_frete),
+        valor_frete: porTransportadora ? freteAtual : num(venda.valor_frete),
+        fk_transportadora: porTransportadora ? Number(venda.fk_transportadora) : null,
+        fk_localizacao_destino: porTransportadora && venda.fk_destino ? Number(venda.fk_destino) : null,
         data_hora_pedido: venda.data_hora_pedido || null,
         itens: venda.itens.map((i) => ({
           fk_produto: Number(i.fk_produto), quantidade: Math.trunc(num(i.quantidade)), valor_unitario: num(i.valor_unitario),
@@ -412,12 +469,65 @@ function NovaVenda({ onClose, onCriada }) {
         );
       })}
 
-      <div className="grid grid-2" style={{ gap: 12, marginTop: 14 }}>
-        <Field label="Frete (R$)">
-          <input data-testid="frete" inputMode="decimal" placeholder="0,00" value={venda.valor_frete} onChange={set("valor_frete")} />
-        </Field>
-        <div />
+      <div className="itens-op-head" style={{ marginTop: 18 }}><span>Entrega</span></div>
+      <div className="seg-entrega" role="radiogroup">
+        {[["transportadora", "Enviar por transportadora"], ["retirada", "Retirada na loja / frete manual"]].map(([id, rotulo]) => (
+          <button key={id} type="button" role="radio" aria-checked={venda.entrega === id} data-testid={`entrega-${id}`}
+            className={"btn " + (venda.entrega === id ? "primary" : "ghost")} style={{ fontSize: 12, padding: "6px 10px" }}
+            onClick={() => setVenda((v) => ({ ...v, entrega: id }))}>{rotulo}</button>
+        ))}
       </div>
+
+      {porTransportadora ? (
+        <div className="entrega-box">
+          {!venda.fk_cliente ? (
+            <div className="hint">Escolha o cliente e os produtos para calcular o frete.</div>
+          ) : (
+            <>
+              <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                <span className="hint" data-testid="destino">
+                  {cotacao ? <>De <b>{cotacao.origem}</b> para <b>{cotacao.destino}</b> · {cotacao.zona} · {fmt.int(cotacao.unidades)} volume(s), {cotacao.peso_total_kg.toLocaleString("pt-BR")} kg</> : cotando ? "Calculando…" : ""}
+                </span>
+                {!trocarDestino && <button type="button" className="btn ghost" style={{ fontSize: 11, padding: "3px 8px" }} onClick={() => setTrocarDestino(true)}>Outro endereço</button>}
+              </div>
+              {trocarDestino && (
+                <Field label="Cidade de entrega" hint="Vazio = cidade do cadastro do cliente.">
+                  <SearchSelect
+                    value={venda.fk_destino}
+                    onChange={(id) => setVenda((v) => ({ ...v, fk_destino: id }))}
+                    onQueryChange={cidades.rodar}
+                    options={cidades.opcoes(venda.fk_destino, (c) => `${c.cidade}/${c.estado}`)}
+                    placeholder="Buscar cidade"
+                    emptyLabel="Nenhuma cidade encontrada."
+                  />
+                </Field>
+              )}
+              {cotErro && <ErrorCard erro={cotErro} compact />}
+              {cotacao && (
+                <div className="cotacao-lista" role="radiogroup" data-testid="cotacao">
+                  {cotacao.opcoes.length === 0 && <div className="hint">Nenhuma transportadora ativa. Cadastre em Administrativo → Transportadoras.</div>}
+                  {cotacao.opcoes.map((o) => (
+                    <label key={o.fk_transportadora} className={"cotacao-op" + (String(o.fk_transportadora) === String(venda.fk_transportadora) ? " ativa" : "")}>
+                      <input type="radio" name="transportadora" checked={String(o.fk_transportadora) === String(venda.fk_transportadora)}
+                        onChange={() => setVenda((v) => ({ ...v, fk_transportadora: String(o.fk_transportadora) }))} />
+                      <span className="cotacao-nome">{o.transportadora}</span>
+                      <span className="hint">{o.prazo_dias} dia(s)</span>
+                      <b>{fmt.brl(o.valor_frete)}</b>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-2" style={{ gap: 12, marginTop: 10 }}>
+          <Field label="Frete (R$)" hint="Retirada na loja: deixe 0.">
+            <input data-testid="frete" inputMode="decimal" placeholder="0,00" value={venda.valor_frete} onChange={set("valor_frete")} />
+          </Field>
+          <div />
+        </div>
+      )}
       <ResumoValores itens={contas.itens} frete={contas.frete} total={contas.total} custo={contas.custo} />
     </Drawer>
   );

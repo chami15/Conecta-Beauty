@@ -97,11 +97,20 @@ export const api = {
     pedidos: (page = 1, size = 15, status) => get(withQuery("/api/vendas/pedidos", { page, page_size: size, status })),
     pedido: (numero) => get(`/api/vendas/pedidos/${numero}`),
     criar: (body) => post("/api/vendas/pedidos", body),
+    cotarFrete: (body) => post("/api/vendas/frete/cotacao", body),
     status: (numero, status_pedido) => put(`/api/vendas/pedidos/${numero}/status`, { status_pedido }),
   },
 
   // ─── Administrativo ────────────────────────────────────
   admin: {
+    // Transportadoras: cadastro no Administrativo (a tabela continua no schema estoque)
+    transportadoras: {
+      list: () => get("/api/estoque/transportadoras"),
+      get: (id) => get(`/api/estoque/transportadoras/${id}`),
+      create: (body) => post("/api/estoque/transportadoras", body),
+      update: (id, body) => put(`/api/estoque/transportadoras/${id}`, body),
+      delete: (id) => del(`/api/estoque/transportadoras/${id}`),
+    },
     // Formas de pagamento: cadastro no Administrativo (a tabela continua no schema financeiro)
     formas: {
       list: () => get("/api/financeiro/formas-pagamento"),

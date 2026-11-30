@@ -40,6 +40,19 @@ class PedidoBody(BaseModel):
     valor_frete: float = Field(0, ge=0)
     data_hora_pedido: Optional[datetime] = None  # vazio = agora
     itens: list[ItemBody] = Field(min_length=1)
+    fk_transportadora: Optional[int] = None        # com transportadora o frete é calculado pelo sistema
+    fk_localizacao_destino: Optional[int] = None   # vazio = cidade do cadastro do cliente
+
+
+class ItemCotacao(BaseModel):
+    fk_produto: int
+    quantidade: int = Field(gt=0)
+
+
+class CotacaoBody(BaseModel):
+    fk_cliente: Optional[int] = None
+    fk_localizacao_destino: Optional[int] = None
+    itens: list[ItemCotacao] = Field(min_length=1)
 
 
 class StatusBody(BaseModel):
@@ -69,6 +82,15 @@ def opcoes_produtos(search: str = "", limit: int = Query(30, ge=1, le=100)):
 # ─────────────────────────────────────────────
 # Pedidos
 # ─────────────────────────────────────────────
+
+@router.post("/frete/cotacao")
+def cotar_frete(body: CotacaoBody):
+    """Preço e prazo de cada transportadora ativa para os itens e a cidade de entrega."""
+    try:
+        return analytics.cotar_frete(body)
+    except Exception as e:
+        raise traduzir_erro(e)
+
 
 @router.get("/pedidos")
 def listar_pedidos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),

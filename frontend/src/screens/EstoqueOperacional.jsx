@@ -22,17 +22,6 @@ export default function EstoqueOperacional() {
   const criticos = useApi(() => api.estoque.skusPontoCritico(), [reload]);
   const fretes = useApi(() => api.estoque.fretes.emAndamento(pageFretes, 10), [reload, pageFretes]);
 
-  const mudarFrete = async (f, novo) => {
-    if (["Devolvido", "Extraviado"].includes(novo) &&
-      !window.confirm(`Marcar o frete do pedido #${f.numero_pedido} como ${novo}?`)) return;
-    try {
-      await api.estoque.fretes.mudarStatus(f.id, novo);
-      setErro(null);
-      setAviso(`Frete do pedido #${f.numero_pedido}: ${novo}.`);
-      recarregar();
-    } catch (e) { setAviso(null); setErro(e); }
-  };
-
   const k = kpis.data || {};
   return (
     <>
@@ -73,38 +62,25 @@ export default function EstoqueOperacional() {
           )}
         </Card>
 
-        <Card className="col-7" title="Entregas em andamento" sub="FRETES AGUARDANDO, COLETADOS OU EM TRÂNSITO · PREVISÃO MAIS PRÓXIMA PRIMEIRO" flush>
+        <Card className="col-7" title="Entregas em andamento" sub="O STATUS ACOMPANHA O PEDIDO (TELA DE VENDAS) · PREVISÃO MAIS PRÓXIMA PRIMEIRO" flush>
           {fretes.loading && !fretes.data ? <LoadingState /> : fretes.error ? <div style={{ padding: "0 20px 16px" }}><ErrorState msg={fretes.error} onRetry={fretes.reload} /></div> : (
             <>
               <div className="scroll-x">
                 <table className="table" data-testid="tabela-fretes">
-                  <thead><tr><th>Pedido</th><th>Transportadora</th><th>Destino</th><th>Previsão</th><th>Status</th><th style={{ width: 200 }} /></tr></thead>
+                  <thead><tr><th>Pedido</th><th>Transportadora</th><th>Destino</th><th>Previsão</th><th>Status</th></tr></thead>
                   <tbody>
                     {fretes.data.data.length === 0 ? (
-                      <tr><td colSpan={6} style={{ padding: 30, textAlign: "center", color: "var(--fg-4)" }}>Nenhuma entrega em andamento.</td></tr>
+                      <tr><td colSpan={5} style={{ padding: 30, textAlign: "center", color: "var(--fg-4)" }}>Nenhuma entrega em andamento.</td></tr>
                     ) : fretes.data.data.map((f) => (
                       <tr key={f.id} data-frete={f.id}>
                         <td className="mono">#{f.numero_pedido}</td>
                         <td>{f.transportadora}</td>
                         <td>{f.destino}</td>
                         <td>
-                          <div>{dataBR(f.previsao_entrega)}</div>
+                          <div>{f.data_envio ? dataBR(f.previsao_entrega) : <span className="hint">aguardando envio</span>}</div>
                           {f.dias_atraso > 0 && <span className="chip neg" style={{ marginTop: 3 }}>{f.dias_atraso} dia(s) de atraso</span>}
                         </td>
                         <td><span className={"chip " + (TOM_FRETE[f.status_frete] || "")}>{f.status_frete}</span></td>
-                        <td>
-                          <div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
-                            {f.proximos_status.filter((s) => !["Devolvido", "Extraviado"].includes(s)).map((s) => (
-                              <button key={s} className="btn" style={{ fontSize: 11, padding: "4px 8px" }} onClick={() => mudarFrete(f, s)}>
-                                <I.arrowRight size={11} /> {s}
-                              </button>
-                            ))}
-                            <select className="select-problema" aria-label="Registrar problema" value="" onChange={(e) => e.target.value && mudarFrete(f, e.target.value)}>
-                              <option value="">Problema…</option>
-                              {f.proximos_status.filter((s) => ["Devolvido", "Extraviado"].includes(s)).map((s) => <option key={s} value={s}>{s}</option>)}
-                            </select>
-                          </div>
-                        </td>
                       </tr>
                     ))}
                   </tbody>

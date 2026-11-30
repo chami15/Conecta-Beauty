@@ -161,3 +161,76 @@ WHERE historico = %s AND status_transacao <> 'Cancelada';
 UPDATE financeiro.fato_transacao_financeira
 SET status_transacao = 'Cancelada'
 WHERE historico IN (%s, %s);
+
+-- ===================== FRETE DA VENDA (cotação e acompanhamento) =====================
+
+--QUERY: origem_padrao
+-- Origem dos envios: a cidade de onde mais saíram fretes (a loja/galpão), ou São Paulo/SP.
+SELECT COALESCE(
+    (SELECT fk_localizacao_origem FROM estoque.fato_pedido_frete
+      GROUP BY fk_localizacao_origem ORDER BY COUNT(*) DESC LIMIT 1),
+    (SELECT id_localizacao FROM geral.dim_localizacao WHERE cidade = 'São Paulo' AND estado = 'SP' LIMIT 1)
+) AS id_localizacao;
+
+--QUERY: localizacoes
+SELECT id_localizacao, cidade, estado, regiao FROM geral.dim_localizacao WHERE id_localizacao = ANY(%s);
+
+--QUERY: cliente_localizacao
+SELECT fk_localizacao FROM administrativo.dim_clientes WHERE id_cliente = %s;
+
+--QUERY: transportadoras_ativas
+SELECT id_transportadora, nome_transportadora, COALESCE(media_entrega, 7) AS media_entrega,
+       COALESCE(frete_kg_base, 0) AS frete_kg_base, COALESCE(adicional_volume, 0) AS adicional_volume
+FROM estoque.dim_transportadora
+WHERE ativo = TRUE
+ORDER BY nome_transportadora;
+
+--QUERY: produtos_frete
+SELECT id_produto, peso_kg, altura_cm, largura_cm, profundidade_cm
+FROM administrativo.dim_produtos WHERE id_produto = ANY(%s);
+
+--QUERY: inserir_frete_pedido
+INSERT INTO estoque.fato_pedido_frete
+    (numero_pedido, fk_tempo_envio, fk_tempo_entrega, fk_transportadora, fk_localizacao_origem,
+     fk_localizacao_destino, peso_total_kg, volume_total_m3, valor_frete, prazo_entrega_dias,
+     data_hora_entrega, status_frete, dias_atraso, houve_avaria)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, FALSE);
+
+--QUERY: frete_do_pedido
+SELECT fr.id_frete, fr.status_frete, fr.valor_frete, fr.prazo_entrega_dias, tr.nome_transportadora,
+       ld.cidade, ld.estado, te.data AS data_envio, teg.data AS data_entrega
+FROM estoque.fato_pedido_frete fr
+JOIN estoque.dim_transportadora tr ON tr.id_transportadora = fr.fk_transportadora
+LEFT JOIN geral.dim_localizacao ld ON ld.id_localizacao = fr.fk_localizacao_destino
+LEFT JOIN geral.dim_tempo te ON te.id_tempo = fr.fk_tempo_envio
+LEFT JOIN geral.dim_tempo teg ON teg.id_tempo = fr.fk_tempo_entrega
+WHERE fr.numero_pedido = %s
+ORDER BY fr.id_frete DESC LIMIT 1;
+
+--QUERY: frete_enviar
+-- Pedido Enviado: o frete sai (Em Trânsito) com a data de envio de hoje.
+UPDATE estoque.fato_pedido_frete
+SET status_frete = 'Em Trânsito', fk_tempo_envio = COALESCE(fk_tempo_envio, %(tempo)s)
+WHERE numero_pedido = %(numero)s AND status_frete IN ('Aguardando', 'Coletado');
+
+--QUERY: frete_entregar
+-- Pedido Entregue: frete Entregue, com o atraso em relação a envio + prazo.
+UPDATE estoque.fato_pedido_frete fr
+SET status_frete = 'Entregue',
+    fk_tempo_envio = COALESCE(fr.fk_tempo_envio, %(tempo)s),
+    fk_tempo_entrega = %(tempo)s,
+    data_hora_entrega = %(quando)s,
+    dias_atraso = GREATEST(%(quando)s::date - (
+        COALESCE((SELECT data FROM geral.dim_tempo WHERE id_tempo = fr.fk_tempo_envio), %(quando)s::date)
+        + COALESCE(fr.prazo_entrega_dias, 0)), 0)
+WHERE fr.numero_pedido = %(numero)s AND fr.status_frete IN ('Aguardando', 'Coletado', 'Em Trânsito');
+
+--QUERY: frete_cancelar_nao_enviado
+-- Cancelado antes de sair: não houve frete.
+DELETE FROM estoque.fato_pedido_frete
+WHERE numero_pedido = %s AND status_frete IN ('Aguardando', 'Coletado');
+
+--QUERY: frete_devolver
+-- Cancelado já em trânsito: a mercadoria volta.
+UPDATE estoque.fato_pedido_frete SET status_frete = 'Devolvido'
+WHERE numero_pedido = %s AND status_frete = 'Em Trânsito';

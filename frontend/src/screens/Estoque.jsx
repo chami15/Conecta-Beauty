@@ -145,8 +145,6 @@ export default function Estoque({ dateFrom, dateTo }) {
     { section: "Gerenciar" },
     { id: "produtos", label: "Produtos em Estoque", icon: <I.box size={15} /> },
     { id: "movimentacoes", label: "Movimentações", icon: <I.layers size={15} /> },
-    { id: "fretes", label: "Fretes", icon: <I.package size={15} /> },
-    { id: "transportadoras", label: "Transportadoras", icon: <I.truck size={15} /> },
   ];
 
   const titleMap = {

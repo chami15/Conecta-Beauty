@@ -72,6 +72,16 @@ export default function Administrativo() {
         if (body.id_fornecedor) body.id_fornecedor = parseInt(body.id_fornecedor) || null;
       } else if (route === "fornecedores") {
         if (body.id_localizacao) body.id_localizacao = parseInt(body.id_localizacao) || null;
+      } else if (route === "transportadoras") {
+        body = {
+          nome_transportadora: (body.nome_transportadora ?? "").trim(),
+          cnpj: body.cnpj || null,
+          telefone: body.telefone || null,
+          media_entrega: lerNumero(body.media_entrega, "Prazo médio (dias)", 7),
+          frete_kg_base: lerNumero(body.frete_kg_base, "Preço por kg", null),
+          adicional_volume: lerNumero(body.adicional_volume, "Adicional por volume", null),
+          ativo: body.ativo !== "false" && body.ativo !== false,
+        };
       } else if (route === "formas") {
         body = { forma_pagamento: (body.forma_pagamento ?? "").trim() };
       } else if (route === "canais") {
@@ -124,9 +134,10 @@ export default function Administrativo() {
     { id: "fornecedores", label: "Fornecedores", icon: <I.truck size={15} /> },
     { id: "canais", label: "Canais de venda", icon: <I.store size={15} /> },
     { id: "formas", label: "Formas de pagamento", icon: <I.coins size={15} /> },
+    { id: "transportadoras", label: "Transportadoras", icon: <I.truck size={15} /> },
   ];
 
-  const titleMap = { clientes: "Clientes", produtos: "Produtos", fornecedores: "Fornecedores", canais: "Canais de venda", formas: "Formas de pagamento" };
+  const titleMap = { clientes: "Clientes", produtos: "Produtos", fornecedores: "Fornecedores", canais: "Canais de venda", formas: "Formas de pagamento", transportadoras: "Transportadoras" };
 
   const drawerTitle = {
     clientes: drawerMode === "edit" ? "Editar cliente" : "Novo cliente",
@@ -134,6 +145,7 @@ export default function Administrativo() {
     fornecedores: drawerMode === "edit" ? "Editar fornecedor" : "Novo fornecedor",
     canais: drawerMode === "edit" ? "Editar canal" : "Novo canal",
     formas: drawerMode === "edit" ? "Editar forma de pagamento" : "Nova forma de pagamento",
+    transportadoras: drawerMode === "edit" ? "Editar transportadora" : "Nova transportadora",
   }[route] || "Registro";
 
   return (
@@ -195,7 +207,7 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
   const [busca, setBusca] = useState("");
   useEffect(() => { const t = setTimeout(() => setBusca(search.trim()), 300); return () => clearTimeout(t); }, [search]);
   useEffect(() => { onPage(1); }, [busca, filters.estado, filters.ativo]);
-  const listaPequena = entity === "canais" || entity === "formas";  // poucas linhas: filtra na tela
+  const listaPequena = ["canais", "formas", "transportadoras"].includes(entity);  // poucas linhas: filtra na tela
 
   const { data, loading, error, reload: recarregar } = useApi(
     () => listaPequena
@@ -212,7 +224,7 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
     const q = busca.toLowerCase();
     return rawRows.filter((r) => {
       if (q && !JSON.stringify(r).toLowerCase().includes(q)) return false;
-      if (entity === "canais" && filters.ativo) {
+      if ((entity === "canais" || entity === "transportadoras") && filters.ativo) {
         if (filters.ativo === "ativos" && !r.ativo) return false;
         if (filters.ativo === "inativos" && r.ativo) return false;
       }
@@ -261,6 +273,20 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
       )},
       { key: "telefone", label: "Telefone", render: (r) => <span className="mono" style={{ color: "var(--fg-3)", fontSize: 12 }}>{r.telefone ?? "—"}</span> },
     ];
+    if (entity === "transportadoras") return [
+      { key: "nome", label: "Transportadora", render: (r) => (
+        <div>
+          <div style={{ color: "var(--fg)" }}>{r.nome_transportadora}</div>
+          <div className="mono" style={{ fontSize: 11, color: "var(--fg-4)", marginTop: 2 }}>{r.cnpj ?? ""}</div>
+        </div>
+      )},
+      { key: "media_entrega", label: "Prazo médio", num: true, width: 110, render: (r) => `${r.media_entrega ?? "—"} dia(s)` },
+      { key: "frete_kg_base", label: "R$ / kg", num: true, width: 100, render: (r) => r.frete_kg_base != null ? fmt.brl(r.frete_kg_base) : "—" },
+      { key: "adicional_volume", label: "R$ / volume", num: true, width: 110, render: (r) => r.adicional_volume != null ? fmt.brl(r.adicional_volume) : "—" },
+      { key: "ativo", label: "Status", width: 100, render: (r) => (
+        <span className={"chip " + (r.ativo ? "pos" : "neg")}>{r.ativo ? "Ativa" : "Inativa"}</span>
+      )},
+    ];
     if (entity === "formas") return [
       { key: "forma_pagamento", label: "Forma de pagamento", render: (r) => (
         <div className="row" style={{ gap: 10 }}>
@@ -304,7 +330,7 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
     }
 
     if (entity === "formas") return null;
-    if (entity === "produtos" || entity === "canais") {
+    if (entity === "produtos" || entity === "canais" || entity === "transportadoras") {
       return (
         <Field label="Status">
           <select value={filters.ativo ?? ""} onChange={(e) => setFilters((prev) => ({ ...prev, ativo: e.target.value }))}>
@@ -324,7 +350,8 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
       <div style={{ padding: 16 }}>
         <CrudToolbar
           searchPlaceholder={{ clientes: "Buscar por nome, documento, telefone ou cidade", produtos: "Buscar por produto, categoria ou fornecedor",
-            fornecedores: "Buscar por nome, CNPJ ou cidade", canais: "Buscar canal", formas: "Buscar forma de pagamento" }[entity]}
+            fornecedores: "Buscar por nome, CNPJ ou cidade", canais: "Buscar canal", formas: "Buscar forma de pagamento",
+            transportadoras: "Buscar transportadora" }[entity]}
           onSearch={setSearch}
           selectedCount={selected.size}
           onAdd={onAdd}
@@ -449,6 +476,27 @@ function AdminForm({ entity, data = {}, onChange }) {
         />
       </Field>
       <Field label="Endereço completo"><textarea rows={2} value={data.endereco_completo ?? ""} onChange={set("endereco_completo")} /></Field>
+    </>
+  );
+  if (entity === "transportadoras") return (
+    <>
+      <Field label="Nome"><input value={data.nome_transportadora ?? ""} onChange={set("nome_transportadora")} placeholder="Ex.: JadLog" /></Field>
+      <div className="grid grid-2" style={{ gap: 12 }}>
+        <Field label="CNPJ"><input value={data.cnpj ?? ""} onChange={set("cnpj")} placeholder="00.000.000/0000-00" /></Field>
+        <Field label="Telefone"><input value={data.telefone ?? ""} onChange={set("telefone")} /></Field>
+      </div>
+      <div className="grid grid-3" style={{ gap: 12 }}>
+        <Field label="Prazo médio (dias)"><input type="number" min="0" value={data.media_entrega ?? ""} onChange={set("media_entrega")} /></Field>
+        <Field label="Preço por kg (R$)"><input inputMode="decimal" value={data.frete_kg_base ?? ""} onChange={set("frete_kg_base")} placeholder="5,00" /></Field>
+        <Field label="Por volume (R$)"><input inputMode="decimal" value={data.adicional_volume ?? ""} onChange={set("adicional_volume")} placeholder="2,00" /></Field>
+      </div>
+      <div className="hint" style={{ marginBottom: 12 }}>
+        Na venda, o frete = (peso × preço por kg + unidades × valor por volume) × distância
+        (mesma cidade ×1; mesmo estado ×1,2; mesma região ×1,5; outra região ×2). O prazo soma 0 a 4 dias pela distância.
+      </div>
+      <Field label="Status">
+        <select value={String(data.ativo ?? true)} onChange={set("ativo")}><option value="true">Ativa (aparece na venda)</option><option value="false">Inativa</option></select>
+      </Field>
     </>
   );
   if (entity === "formas") return (

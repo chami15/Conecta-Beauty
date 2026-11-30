@@ -38,3 +38,15 @@
   .item-op-preco { grid-column: 1; }
   .item-op-sub { grid-column: 2 / 4; }
 }
+
+/* Entrega / cotação de frete */
+.seg-entrega { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.entrega-box { padding: 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 12px; }
+.cotacao-lista { display: flex; flex-direction: column; gap: 6px; }
+.cotacao-op {
+  display: grid; grid-template-columns: 18px 1fr auto auto; gap: 10px; align-items: center;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.cotacao-op.ativa { border-color: var(--accent); background: var(--accent-bg); }
+.cotacao-op input { accent-color: var(--accent); margin: 0; }
+.cotacao-op b { font-variant-numeric: tabular-nums; }

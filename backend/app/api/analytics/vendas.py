@@ -92,7 +92,92 @@ def buscar_pedido(numero: int) -> dict:
          "quantidade": i["quantidade"], "valor_unitario": _f(i["valor_unitario"]), "valor_total": _f(i["valor_total"])}
         for i in executar_query("pedidos:itens_pedido", params=(numero,))
     ]
+    fr = executar_query("pedidos:frete_do_pedido", params=(numero,))
+    pedido["frete"] = None if not fr else {
+        "transportadora": fr[0]["nome_transportadora"], "status_frete": fr[0]["status_frete"],
+        "valor_frete": _f(fr[0]["valor_frete"]), "prazo_dias": fr[0]["prazo_entrega_dias"],
+        "destino": f"{fr[0]['cidade']}/{fr[0]['estado']}" if fr[0]["cidade"] else None,
+        "data_envio": str(fr[0]["data_envio"]) if fr[0]["data_envio"] else None,
+        "data_entrega": str(fr[0]["data_entrega"]) if fr[0]["data_entrega"] else None,
+    }
     return pedido
+
+
+# ---------------------------------------------------------------- frete
+# Regra do frete (as tarifas ficam no cadastro da transportadora, em Administrativo):
+#   valor = (peso total x R$/kg + unidades x R$ por volume) x fator da distância
+#   prazo = prazo médio da transportadora + dias extras da distância
+# Distância pela localização de origem (loja) e destino (cliente):
+ZONAS = [  # (nome, fator do preço, dias extras)
+    ("Mesma cidade", 1.0, 0),
+    ("Mesmo estado", 1.2, 1),
+    ("Mesma região", 1.5, 2),
+    ("Outra região", 2.0, 4),
+]
+PESO_PADRAO_KG = 1.0  # produto sem peso no cadastro
+
+
+def _zona(origem: dict, destino: dict):
+    if origem["cidade"] == destino["cidade"] and origem["estado"] == destino["estado"]:
+        return ZONAS[0]
+    if origem["estado"] == destino["estado"]:
+        return ZONAS[1]
+    if origem["regiao"] and origem["regiao"] == destino["regiao"]:
+        return ZONAS[2]
+    return ZONAS[3]
+
+
+def _cotar(db, itens, fk_cliente=None, fk_destino=None, fk_transportadora=None) -> dict:
+    """Calcula o frete de cada transportadora ativa (ou só da escolhida) para os itens e o destino."""
+    if fk_destino is None and fk_cliente is not None:
+        db.execute(_q("cliente_localizacao"), (fk_cliente,))
+        linha = db.fetchone()
+        fk_destino = linha[0] if linha else None
+    if fk_destino is None:
+        raise HTTPException(422, "Este cliente não tem endereço (cidade) no cadastro: escolha a cidade de entrega.")
+    db.execute(_q("origem_padrao"))
+    fk_origem = db.fetchone()[0]
+    db.execute(_q("localizacoes"), ([fk_origem, fk_destino],))
+    locais = {r[0]: {"id": r[0], "cidade": r[1], "estado": r[2], "regiao": r[3]} for r in db.fetchall()}
+    if fk_destino not in locais:
+        raise HTTPException(422, "Cidade de entrega não encontrada. Escolha outra.")
+    origem, destino = locais[fk_origem], locais[fk_destino]
+
+    ids = [i["fk_produto"] for i in itens]
+    db.execute(_q("produtos_frete"), (ids,))
+    medidas = {r[0]: r[1:] for r in db.fetchall()}
+    peso = volume = 0.0
+    unidades = 0
+    for i in itens:
+        kg, alt, larg, prof = medidas.get(i["fk_produto"], (None, None, None, None))
+        q = int(i["quantidade"])
+        unidades += q
+        peso += q * float(kg or PESO_PADRAO_KG)
+        if alt and larg and prof:
+            volume += q * float(alt) * float(larg) * float(prof) / 1_000_000
+    zona, fator, dias_extra = _zona(origem, destino)
+
+    db.execute(_q("transportadoras_ativas"))
+    opcoes = []
+    for t_id, nome, media, kg_base, adic in db.fetchall():
+        if fk_transportadora is not None and t_id != fk_transportadora:
+            continue
+        valor = round((peso * float(kg_base) + unidades * float(adic)) * fator, 2)
+        opcoes.append({"fk_transportadora": t_id, "transportadora": nome, "valor_frete": valor,
+                       "prazo_dias": int(media) + dias_extra})
+    if fk_transportadora is not None and not opcoes:
+        raise HTTPException(422, "Transportadora não encontrada ou inativa. Escolha outra.")
+    opcoes.sort(key=lambda o: (o["valor_frete"], o["prazo_dias"]))
+    return {"origem": f"{origem['cidade']}/{origem['estado']}", "fk_origem": fk_origem,
+            "destino": f"{destino['cidade']}/{destino['estado']}", "fk_destino": fk_destino,
+            "zona": zona, "peso_total_kg": round(peso, 3), "volume_m3": round(volume, 3), "unidades": unidades,
+            "opcoes": opcoes}
+
+
+def cotar_frete(body) -> dict:
+    itens = [{"fk_produto": i.fk_produto, "quantidade": i.quantidade} for i in body.itens]
+    with Database() as db:
+        return _cotar(db, itens, body.fk_cliente, body.fk_localizacao_destino)
 
 
 # ---------------------------------------------------------------- gravação
@@ -142,9 +227,26 @@ def criar_pedido(body) -> dict:
             custo_total = round(sum(i.quantidade * produtos[i.fk_produto]["custo"] for i in body.itens), 2)
             unidades = sum(i.quantidade for i in body.itens)
 
+            # Com transportadora, o frete é calculado aqui (o valor digitado na tela é ignorado).
+            cotacao = None
+            valor_frete = body.valor_frete
+            if body.fk_transportadora is not None:
+                cotacao = _cotar(db, [{"fk_produto": i.fk_produto, "quantidade": i.quantidade} for i in body.itens],
+                                 body.fk_cliente, body.fk_localizacao_destino, body.fk_transportadora)
+                valor_frete = cotacao["opcoes"][0]["valor_frete"]
+
             db.execute(_q("inserir_pedido"), (numero, fk_tempo, body.fk_cliente, body.fk_canal_venda,
-                                              body.fk_forma_pagamento, unidades, valor_itens, body.valor_frete,
+                                              body.fk_forma_pagamento, unidades, valor_itens, valor_frete,
                                               body.status_pedido, quando))
+            if cotacao:
+                opcao = cotacao["opcoes"][0]
+                enviado = body.status_pedido in ("Enviado", "Entregue")
+                entregue = body.status_pedido == "Entregue"
+                status_frete = "Entregue" if entregue else "Em Trânsito" if enviado else "Aguardando"
+                db.execute(_q("inserir_frete_pedido"), (
+                    numero, fk_tempo if enviado else None, fk_tempo if entregue else None, opcao["fk_transportadora"],
+                    cotacao["fk_origem"], cotacao["fk_destino"], cotacao["peso_total_kg"], cotacao["volume_m3"],
+                    valor_frete, opcao["prazo_dias"], quando if entregue else None, status_frete))
             for n, item in enumerate(body.itens, start=1):
                 total_item = round(item.quantidade * item.valor_unitario, 2)
                 db.execute(_q("inserir_item"), (numero, n, fk_tempo, body.fk_cliente, item.fk_produto,
@@ -155,7 +257,7 @@ def criar_pedido(body) -> dict:
 
             status_receita = "Paga" if body.status_pedido == "Entregue" else "Confirmada"
             db.execute(_q("inserir_transacao"), (fk_tempo, body.fk_forma_pagamento, "Credito",
-                                                 round(valor_itens + body.valor_frete, 2), status_receita,
+                                                 round(valor_itens + valor_frete, 2), status_receita,
                                                  f"Venda pedido #{numero}", quando))
             db.execute(_q("inserir_transacao"), (fk_tempo, body.fk_forma_pagamento, "Debito", custo_total,
                                                  "Confirmada", f"CMV pedido #{numero}", quando))
@@ -170,8 +272,10 @@ def criar_pedido(body) -> dict:
             db.rollback()
             raise HTTPException(422, f"Cliente, canal ou forma de pagamento inexistente: {e.diag.message_detail}")
 
-    return {"numero_pedido": numero, "valor_total": valor_itens, "valor_frete": body.valor_frete,
-            "qtd_itens": unidades, "status_pedido": body.status_pedido}
+    return {"numero_pedido": numero, "valor_total": valor_itens, "valor_frete": valor_frete,
+            "qtd_itens": unidades, "status_pedido": body.status_pedido,
+            "transportadora": cotacao["opcoes"][0]["transportadora"] if cotacao else None,
+            "prazo_dias": cotacao["opcoes"][0]["prazo_dias"] if cotacao else None}
 
 
 def atualizar_status(numero: int, novo: str) -> dict:
@@ -184,6 +288,14 @@ def atualizar_status(numero: int, novo: str) -> dict:
     with Database() as db:
         try:
             db.execute(_q("atualizar_status_pedido"), (novo, numero))
+            # O frete acompanha o pedido.
+            if novo == "Enviado":
+                db.execute(_q("frete_enviar"), {"tempo": _id_tempo(db, agora), "numero": numero})
+            elif novo == "Entregue":
+                db.execute(_q("frete_entregar"), {"tempo": _id_tempo(db, agora), "quando": agora, "numero": numero})
+            elif novo == "Cancelado":
+                db.execute(_q("frete_cancelar_nao_enviado"), (numero,))
+                db.execute(_q("frete_devolver"), (numero,))
             if novo == "Entregue":
                 db.execute(_q("status_receita_pedido"), ("Paga", f"Venda pedido #{numero}"))
             if novo == "Cancelado":
