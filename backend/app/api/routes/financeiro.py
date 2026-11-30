@@ -117,6 +117,32 @@ def contas_resumo():
         raise traduzir_erro(e)
 
 
+class ItemCompra(BaseModel):
+    fk_produto: int
+    quantidade: int = Field(gt=0)
+    valor_unitario: float = Field(ge=0)
+
+
+class CompraBody(BaseModel):
+    fk_fornecedor: Optional[int] = None
+    vencimento: date
+    data_recebimento: Optional[date] = None  # vazio = hoje
+    fk_forma_pagamento: Optional[int] = None
+    descricao: Optional[str] = Field(None, max_length=200)
+    itens: list[ItemCompra] = Field(min_length=1)
+
+
+@router.post("/compras", status_code=201)
+def registrar_compra(body: CompraBody, tarefas: BackgroundTasks):
+    """Compra de mercadoria: conta a pagar (categoria Compra de mercadorias) + entrada no estoque."""
+    try:
+        r = analytics.registrar_compra(body)
+        tarefas.add_task(atualizar_cubos)
+        return r
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
 @router.get("/contas/categorias")
 def contas_categorias():
     return analytics.CATEGORIAS

@@ -36,6 +36,7 @@ ORDER BY p.nome_produto
 LIMIT %s;
 
 --QUERY: listar_pedidos
+-- Filtros: status, período (data do pedido), canal e busca por cliente ou número do pedido.
 SELECT p.numero_pedido,
        p.data_hora_pedido,
        c.nome AS cliente,
@@ -49,19 +50,34 @@ FROM financeiro.fato_pedido p
 JOIN administrativo.dim_clientes c ON c.id_cliente = p.fk_cliente
 JOIN administrativo.dim_canal_venda cv ON cv.id_canal_venda = p.fk_canal_venda
 JOIN financeiro.dim_forma_pagamento fp ON fp.id_forma_pagamento = p.fk_forma_pagamento
-WHERE (%s IS NULL OR p.status_pedido = %s)
+WHERE (%(status)s::text IS NULL OR p.status_pedido = %(status)s)
+  AND (%(de)s::date IS NULL OR p.data_hora_pedido >= %(de)s::date)
+  AND (%(ate)s::date IS NULL OR p.data_hora_pedido < %(ate)s::date + 1)
+  AND (%(canal)s::int IS NULL OR p.fk_canal_venda = %(canal)s::int)
+  AND (%(busca)s = '' OR c.nome ILIKE %(like)s OR p.numero_pedido::text = %(busca)s)
 ORDER BY p.data_hora_pedido DESC, p.numero_pedido DESC
-LIMIT %s OFFSET %s;
+LIMIT %(limite)s OFFSET %(offset)s;
 
 --QUERY: total_pedidos
 SELECT COUNT(*) AS total
 FROM financeiro.fato_pedido p
-WHERE (%s IS NULL OR p.status_pedido = %s);
+JOIN administrativo.dim_clientes c ON c.id_cliente = p.fk_cliente
+WHERE (%(status)s::text IS NULL OR p.status_pedido = %(status)s)
+  AND (%(de)s::date IS NULL OR p.data_hora_pedido >= %(de)s::date)
+  AND (%(ate)s::date IS NULL OR p.data_hora_pedido < %(ate)s::date + 1)
+  AND (%(canal)s::int IS NULL OR p.fk_canal_venda = %(canal)s::int)
+  AND (%(busca)s = '' OR c.nome ILIKE %(like)s OR p.numero_pedido::text = %(busca)s);
 
 --QUERY: resumo_status
-SELECT status_pedido, COUNT(*) AS quantidade
-FROM financeiro.fato_pedido
-GROUP BY status_pedido;
+-- Contagem por status com os mesmos filtros (menos o de status), para os botões de filtro.
+SELECT p.status_pedido, COUNT(*) AS quantidade
+FROM financeiro.fato_pedido p
+JOIN administrativo.dim_clientes c ON c.id_cliente = p.fk_cliente
+WHERE (%(de)s::date IS NULL OR p.data_hora_pedido >= %(de)s::date)
+  AND (%(ate)s::date IS NULL OR p.data_hora_pedido < %(ate)s::date + 1)
+  AND (%(canal)s::int IS NULL OR p.fk_canal_venda = %(canal)s::int)
+  AND (%(busca)s = '' OR c.nome ILIKE %(like)s OR p.numero_pedido::text = %(busca)s)
+GROUP BY p.status_pedido;
 
 --QUERY: buscar_pedido
 SELECT p.numero_pedido,

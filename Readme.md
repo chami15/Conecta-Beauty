@@ -84,16 +84,20 @@ O frontend é a ferramenta do dia a dia dos funcionários; as análises para a g
   (mesma cidade ×1; mesmo estado ×1,2; mesma região ×1,5; outra região ×2). O frete é gravado com a venda
   e acompanha o pedido (Enviado → Em Trânsito, Entregue → Entregue, cancelado → removido ou Devolvido).
   API: `/api/vendas` (consultas em `backend/sql/pedidos.sql`).
-- **Financeiro:** contas a receber e a pagar (vencidas, hoje, próximos 7 dias, em aberto) e o extrato
-  do que foi pago/recebido, com filtro de data e categoria. As despesas (folha, impostos, aluguel,
-  provisões...) são lançadas em Contas a pagar com categoria e alimentam o **DRE** (receita, CMV, lucro
-  bruto, despesas e resultado, mês a mês). API: `/api/financeiro/contas` e `/api/financeiro/dre`.
+- **Financeiro:** contas a receber e a pagar (vencidas, hoje, próximos 7 dias, pagas/recebidas no mês) e o
+  extrato, com filtro de data e categoria. As despesas (folha, impostos, aluguel, provisões...) são lançadas
+  em Contas a pagar com categoria e alimentam o **DRE** (receita, CMV, lucro bruto, despesas e resultado,
+  mês a mês). **Nova compra de mercadoria** lança a conta a pagar e dá entrada dos produtos no estoque
+  numa transação só (no DRE a compra não é despesa: o custo entra como CMV quando o produto é vendido).
+  API: `/api/financeiro/contas`, `/api/financeiro/compras` e `/api/financeiro/dre`.
 - **Administrativo:** cadastros de clientes, produtos, fornecedores, canais, formas de pagamento e
   transportadoras (com as tarifas usadas no frete),
   com busca e filtros feitos no banco.
-- **Estoque:** painel do dia com os produtos a repor (entrada de compra em um clique) e as entregas em
-  andamento (o status acompanha o pedido); produtos em estoque e movimentações no menu. Toda venda gera
-  a saída "Venda" e todo cancelamento a entrada "Devolução Cliente" em movimentações.
+- **Estoque:** painel do dia com os produtos a repor (de 5 em 5, com atalho para comprar), entradas x saídas
+  dos últimos 6 meses e os produtos que mais saíram. Em Produtos em estoque: busca, situação (repor agora,
+  baixo, normal, excesso), **Comprar** e **Contagem** (o funcionário informa o que contou na prateleira e o
+  sistema grava a diferença como ajuste de inventário). Toda venda gera a saída "Venda" e todo
+  cancelamento a entrada "Devolução Cliente" em movimentações.
 - **Faturamento:** pedido cancelado não conta como faturamento em nenhuma tela, nos cubos nem na gold.
 - **Erros:** o backend traduz erros do banco em mensagens claras (`backend/utils/erros.py`) e a tela mostra
   um cartão com o que aconteceu e o que fazer (401, 403, 404, 409, 422, 500, 503, sem conexão...).
@@ -126,6 +130,9 @@ uma vez (formas de pagamento livres, categoria das contas e `cubo_vendas` sem pe
 
 Para fechar os pedidos e as receitas antigos (antes de 2026) que o ERP gerado deixou em aberto:
 `python scripts/seed/fechar_historico.py` (só mostra), depois `--executar`; `--desfazer` volta tudo.
+
+Opcional: `scripts/seed/tarifas_transportadoras.sql` dá tarifas diferentes às transportadoras (quem entrega
+mais rápido cobra mais), para a cotação de frete variar entre elas.
 
 ### Variáveis de ambiente
 Copie o arquivo de exemplo e preencha com as credenciais do banco:

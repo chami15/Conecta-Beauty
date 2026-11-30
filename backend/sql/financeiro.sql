@@ -195,18 +195,22 @@ DELETE FROM financeiro.dim_forma_pagamento WHERE id_forma_pagamento = %s RETURNI
 
 --QUERY: contas_resumo
 SELECT tf.tipo_transacao,
-       COUNT(*) FILTER (WHERE t.data < CURRENT_DATE)                                  AS vencidas_qtd,
-       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE t.data < CURRENT_DATE), 0) AS vencidas_valor,
-       COUNT(*) FILTER (WHERE t.data = CURRENT_DATE)                                  AS hoje_qtd,
-       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE t.data = CURRENT_DATE), 0) AS hoje_valor,
-       COUNT(*) FILTER (WHERE t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7)   AS semana_qtd,
-       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7), 0) AS semana_valor,
-       COUNT(*)                                                                       AS abertas_qtd,
-       COALESCE(SUM(tf.valor_total_transacao), 0)                                     AS abertas_valor
+       COUNT(*) FILTER (WHERE tf.status_transacao <> 'Paga' AND t.data < CURRENT_DATE)                                  AS vencidas_qtd,
+       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE tf.status_transacao <> 'Paga' AND t.data < CURRENT_DATE), 0) AS vencidas_valor,
+       COUNT(*) FILTER (WHERE tf.status_transacao <> 'Paga' AND t.data = CURRENT_DATE)                                  AS hoje_qtd,
+       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE tf.status_transacao <> 'Paga' AND t.data = CURRENT_DATE), 0) AS hoje_valor,
+       COUNT(*) FILTER (WHERE tf.status_transacao <> 'Paga' AND t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7)   AS semana_qtd,
+       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE tf.status_transacao <> 'Paga' AND t.data > CURRENT_DATE AND t.data <= CURRENT_DATE + 7), 0) AS semana_valor,
+       COUNT(*) FILTER (WHERE tf.status_transacao <> 'Paga')                          AS abertas_qtd,
+       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE tf.status_transacao <> 'Paga'), 0) AS abertas_valor,
+       -- recebido / pago no mês corrente (baixas com data neste mês)
+       COUNT(*) FILTER (WHERE tf.status_transacao = 'Paga')                           AS mes_qtd,
+       COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE tf.status_transacao = 'Paga'), 0) AS mes_valor
 FROM financeiro.fato_transacao_financeira tf
 LEFT JOIN geral.dim_tempo t ON t.id_tempo = tf.fk_data_pagamento
-WHERE tf.status_transacao IN ('Prevista', 'Confirmada')
-  AND COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
+WHERE COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
+  AND (tf.status_transacao IN ('Prevista', 'Confirmada')
+       OR (tf.status_transacao = 'Paga' AND t.data >= date_trunc('month', CURRENT_DATE)::date AND t.data <= CURRENT_DATE))
 GROUP BY tf.tipo_transacao;
 
 --QUERY: listar_contas
@@ -317,5 +321,30 @@ JOIN geral.dim_tempo t ON t.id_tempo = tf.fk_data_pagamento
 WHERE tf.status_transacao <> 'Cancelada'
   AND COALESCE(tf.historico, '') NOT LIKE 'Venda pedido #%%'
   AND COALESCE(tf.historico, '') NOT LIKE 'CMV pedido #%%'
+  -- compra de mercadoria vai para o estoque; o custo entra no DRE como CMV quando o produto é vendido
+  AND COALESCE(tf.categoria, '') <> 'Compra de mercadorias'
   AND (%(ano)s::int IS NULL OR t.ano = %(ano)s::int) AND (%(mes)s::int IS NULL OR t.mes = %(mes)s::int)
 GROUP BY t.ano, t.mes, tf.tipo_transacao, 4;
+
+-- ===================== COMPRA DE MERCADORIA (conta a pagar + entrada no estoque) =====================
+
+--QUERY: compra_produtos
+SELECT id_produto, nome_produto FROM administrativo.dim_produtos WHERE id_produto = ANY(%s);
+
+--QUERY: compra_fornecedor
+SELECT nome_fornecedor FROM administrativo.dim_fornecedor WHERE id_fornecedor = %s;
+
+--QUERY: compra_movimentacao
+-- saldo_anterior/saldo_atual: o trigger trg_atualizar_saldo calcula.
+INSERT INTO estoque.fato_movimentacao_estoque
+    (fk_tempo, fk_produto, fk_tipo_movimentacao, fk_fornecedor, quantidade, valor_unitario, valor_total,
+     saldo_anterior, saldo_atual, data_hora_movimentacao)
+VALUES (%s, %s, %s, %s, %s, %s, %s, 0, 0, %s);
+
+--QUERY: compra_conta
+INSERT INTO financeiro.fato_transacao_financeira
+    (numero_transacao, fk_data_pagamento, fk_forma_pagamento, tipo_transacao,
+     valor_total_transacao, status_transacao, historico, categoria)
+VALUES ((SELECT COALESCE(MAX(numero_transacao), 0) + 1 FROM financeiro.fato_transacao_financeira),
+        %s, %s, 'Debito', %s, 'Prevista', %s, 'Compra de mercadorias')
+RETURNING id_transacao, numero_transacao;

@@ -117,10 +117,43 @@ def calor_movimentacao(ano: int | None = Query(None), mes: int | None = Query(No
 # Saldos SKUs
 # ─────────────────────────────────────────────
 
-@router.get("/saldos")
-def listar_saldos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+class InventarioBody(BaseModel):
+    fk_produto: int
+    quantidade_contada: int = Field(ge=0)
+
+
+@router.post("/inventario", status_code=201)
+def ajustar_inventario(body: InventarioBody, tarefas: BackgroundTasks):
+    """Contagem física do produto: o sistema grava a diferença como ajuste de inventário."""
     try:
-        return analytics.listar_saldos(page, page_size)
+        r = analytics.ajustar_inventario(body.fk_produto, body.quantidade_contada)
+        tarefas.add_task(atualizar_cubos)
+        return r
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.get("/entradas-saidas-mensal")
+def entradas_saidas_mensal(meses: int = Query(6, ge=1, le=24)):
+    try:
+        return analytics.entradas_saidas_mensal(meses)
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.get("/top-saidas")
+def top_saidas(dias: int = Query(30, ge=1, le=365), limite: int = Query(5, ge=1, le=20)):
+    try:
+        return analytics.top_saidas(dias, limite)
+    except Exception as e:
+        raise traduzir_erro(e)
+
+
+@router.get("/saldos")
+def listar_saldos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), search: str = "",
+                  situacao: str = Query("", pattern="^(|CRITICO|BAIXO|NORMAL|EXCESSO|critico|baixo|normal|excesso)$")):
+    try:
+        return analytics.listar_saldos(page, page_size, search, situacao)
     except Exception as e:
         raise traduzir_erro(e)
 

@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { I } from "../components/icons";
 import {
-  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, ErrorCard, AvisoSucesso, Pagination, useApi, fmt, parseNum,
+  Card, KPI, Drawer, Field, SearchSelect, LoadingState, ErrorState, ErrorCard, AvisoSucesso, Pagination, useApi, useBuscaRemota, fmt, parseNum,
 } from "../components/ui";
 import { api } from "../api";
 import "../css/Vendas.css";
@@ -28,31 +28,6 @@ const dataHora = (s) => (s ? new Date(s).toLocaleString("pt-BR", { dateStyle: "s
 
 const StatusChip = ({ status }) => <span className={"chip " + (STATUS_TOM[status] || "")}>{status}</span>;
 
-// Busca no servidor com atraso curto, guardando tudo que já veio (para manter o item escolhido na lista).
-function useBuscaRemota(buscar) {
-  const [resultados, setResultados] = useState([]);
-  const cache = useRef(new Map());
-  const timer = useRef(null);
-  const rodar = (termo) => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
-      try {
-        const lista = await buscar(termo);
-        lista.forEach((r) => cache.current.set(String(r.id), r));
-        setResultados(lista);
-      } catch (_) { /* a lista só fica como estava */ }
-    }, 250);
-  };
-  useEffect(() => { rodar(""); return () => clearTimeout(timer.current); }, []);
-  const opcoes = (selecionado, rotulo) => {
-    const lista = [...resultados];
-    const sel = cache.current.get(String(selecionado));
-    if (sel && !lista.some((r) => String(r.id) === String(selecionado))) lista.unshift(sel);
-    return lista.map((r) => ({ value: r.id, label: rotulo(r) }));
-  };
-  return { rodar, opcoes, porId: (id) => cache.current.get(String(id)) };
-}
-
 export default function Vendas() {
   const [statusFiltro, setStatusFiltro] = useState("");
   const [page, setPage] = useState(1);
@@ -61,8 +36,20 @@ export default function Vendas() {
   const [detalhe, setDetalhe] = useState(null);
   const [aviso, setAviso] = useState(null);
 
-  const pedidos = useApi(() => api.vendas.pedidos(page, PAGE_SIZE, statusFiltro), [page, statusFiltro, reload]);
-  useEffect(() => { setPage(1); }, [statusFiltro]);
+  const [filtros, setFiltros] = useState({ de: "", ate: "", canal: "", busca: "" });
+  const [busca, setBusca] = useState("");
+  useEffect(() => { const t = setTimeout(() => setBusca(filtros.busca.trim()), 300); return () => clearTimeout(t); }, [filtros.busca]);
+  const datasInvertidas = filtros.de && filtros.ate && filtros.de > filtros.ate;
+  const canaisFiltro = useApi(() => api.admin.canais.list(), []);
+  const pedidos = useApi(
+    () => datasInvertidas
+      ? Promise.reject(Object.assign(new Error("A data inicial é depois da data final. Ajuste o período."), { status: 422 }))
+      : api.vendas.pedidos(page, PAGE_SIZE, statusFiltro, { de: filtros.de, ate: filtros.ate, canal: filtros.canal, search: busca }),
+    [page, statusFiltro, reload, filtros.de, filtros.ate, filtros.canal, busca],
+  );
+  useEffect(() => { setPage(1); }, [statusFiltro, filtros.de, filtros.ate, filtros.canal, busca]);
+  const temFiltro = filtros.de || filtros.ate || filtros.canal || filtros.busca;
+  const setF = (k) => (e) => setFiltros((f) => ({ ...f, [k]: e.target.value }));
 
   const recarregar = () => setReload((r) => r + 1);
   const resumo = pedidos.data?.resumo_status || {};
@@ -112,6 +99,18 @@ export default function Vendas() {
           sub="Mais recentes primeiro. Avance o status conforme o pedido anda; cancelar devolve os itens ao estoque."
           flush
         >
+          <div className="row filtros-pedidos" style={{ padding: "0 20px 12px", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <label className="filtro-campo">Buscar<input data-testid="busca-pedido" placeholder="Cliente ou nº do pedido" value={filtros.busca} onChange={setF("busca")} /></label>
+            <label className="filtro-campo">De<input type="date" data-testid="pedidos-de" value={filtros.de} onChange={setF("de")} /></label>
+            <label className="filtro-campo">Até<input type="date" data-testid="pedidos-ate" value={filtros.ate} onChange={setF("ate")} /></label>
+            <label className="filtro-campo">Canal
+              <select data-testid="pedidos-canal" value={filtros.canal} onChange={setF("canal")}>
+                <option value="">Todos</option>
+                {(canaisFiltro.data || []).map((c) => <option key={c.id} value={c.id}>{c.canal_venda}</option>)}
+              </select>
+            </label>
+            {temFiltro && <button className="btn ghost" style={{ fontSize: 12, padding: "6px 10px" }} onClick={() => setFiltros({ de: "", ate: "", canal: "", busca: "" })}>Limpar filtros</button>}
+          </div>
           <div className="row filtro-status" style={{ padding: "0 20px 12px", gap: 6, flexWrap: "wrap" }}>
             {["", ...STATUS].map((s) => (
               <button
@@ -243,7 +242,7 @@ const ResumoValores = ({ itens, frete, total, custo }) => (
   <div className="resumo-op">
     <div><span>Itens</span><b>{fmt.brl(itens)}</b></div>
     <div><span>Frete</span><b>{fmt.brl(frete)}</b></div>
-    {custo !== undefined && <div><span>Margem bruta</span><b className={itens - custo >= 0 ? "pos" : "neg"}>{fmt.brl(itens - custo)}{itens > 0 ? ` (${fmt.pctRaw(((itens - custo) / itens) * 100)})` : ""}</b></div>}
+    {custo !== undefined && <div title="Quanto sobra da venda dos produtos depois de pagar o custo deles (sem frete e sem despesas)."><span>Lucro bruto (venda − custo dos produtos)</span><b className={itens - custo >= 0 ? "pos" : "neg"}>{fmt.brl(itens - custo)}{itens > 0 ? ` (${fmt.pctRaw(((itens - custo) / itens) * 100)})` : ""}</b></div>}
     <div className="total"><span>Total do pedido</span><b data-testid="total-pedido">{fmt.brl(total)}</b></div>
   </div>
 );

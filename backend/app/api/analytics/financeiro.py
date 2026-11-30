@@ -237,7 +237,7 @@ TIPO_CONTA = {"receber": "Credito", "pagar": "Debito"}
 
 def resumo_contas() -> dict:
     vazio = {k: 0 for k in ("vencidas_qtd", "vencidas_valor", "hoje_qtd", "hoje_valor",
-                            "semana_qtd", "semana_valor", "abertas_qtd", "abertas_valor")}
+                            "semana_qtd", "semana_valor", "abertas_qtd", "abertas_valor", "mes_qtd", "mes_valor")}
     out = {"receber": dict(vazio), "pagar": dict(vazio)}
     for r in executar_query("financeiro:contas_resumo"):
         chave = "receber" if r["tipo_transacao"] == "Credito" else "pagar"
@@ -250,6 +250,8 @@ CATEGORIAS = {
     "pagar": ["Folha de pagamento", "Encargos e benefícios", "Impostos e taxas", "Aluguel e condomínio",
               "Água, luz e internet", "Marketing", "Manutenção", "Serviços de terceiros", "Provisões",
               "Outras despesas"],
+    # lançada pela "Nova compra de mercadoria" (gera a entrada no estoque); fora do DRE como despesa
+    "compra": ["Compra de mercadorias"],
     "receber": ["Outras receitas"],
 }
 
@@ -272,6 +274,8 @@ def listar_contas(tipo: str, situacao: str, page: int, page_size: int,
 
 def criar_conta(data) -> dict:
     tipo = getattr(data.tipo, "value", data.tipo)
+    if data.categoria == "Compra de mercadorias":
+        raise HTTPException(422, "Compra de mercadoria tem botão próprio (Nova compra): assim a entrada no estoque é feita junto.")
     validas = CATEGORIAS[tipo]
     categoria = data.categoria or validas[-1]
     if categoria not in validas:
@@ -357,3 +361,64 @@ def get_dre(ano=None, mes=None) -> dict:
         "receitas_por_categoria": [{"categoria": k, "valor": round(v, 2)} for k, v in receitas_cat.items()],
         "mensal": mensal,
     }
+
+
+
+# ─────────────────────────────────────────────
+# Compra de mercadoria: conta a pagar + entrada no estoque, numa transação só
+# ─────────────────────────────────────────────
+
+def registrar_compra(body) -> dict:
+    from datetime import date as _date, datetime as _dt
+    from psycopg2 import errors as _errors
+    from utils.db import Database
+    from utils.sql_manager import sql_manager
+    from app.api.analytics.vendas import _id_tempo, _tipo_movimentacao
+
+    q = lambda nome: sql_manager.load_query(f"financeiro:{nome}")  # noqa: E731
+    chegada = body.data_recebimento or _date.today()
+    if chegada > _date.today():
+        raise HTTPException(422, "A data de chegada da mercadoria não pode ser no futuro.")
+    ids = [i.fk_produto for i in body.itens]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "O mesmo produto aparece em mais de um item: junte as quantidades num item só.")
+    total = round(sum(i.quantidade * i.valor_unitario for i in body.itens), 2)
+    if total <= 0:
+        raise HTTPException(422, "O valor total da compra precisa ser maior que zero.")
+
+    with Database() as db:
+        try:
+            db.execute(q("compra_produtos"), (ids,))
+            nomes = dict(db.fetchall())
+            faltando = [i for i in ids if i not in nomes]
+            if faltando:
+                raise HTTPException(422, f"Produto(s) não encontrado(s): {faltando}")
+            fornecedor = None
+            if body.fk_fornecedor:
+                db.execute(q("compra_fornecedor"), (body.fk_fornecedor,))
+                linha = db.fetchone()
+                if not linha:
+                    raise HTTPException(422, "Fornecedor não encontrado. Escolha outro.")
+                fornecedor = linha[0]
+            quando = _dt.combine(chegada, _dt.now().time()).replace(microsecond=0)
+            fk_chegada = _id_tempo(db, quando)
+            fk_venc = _id_tempo(db, _dt.combine(body.vencimento, _dt.min.time()))
+            compra = _tipo_movimentacao(db, "Compra")
+            for i in body.itens:
+                db.execute(q("compra_movimentacao"), (fk_chegada, i.fk_produto, compra, body.fk_fornecedor,
+                                                      i.quantidade, i.valor_unitario,
+                                                      round(i.quantidade * i.valor_unitario, 2), quando))
+            unidades = sum(i.quantidade for i in body.itens)
+            historico = (body.descricao or "").strip() or (
+                f"Compra de mercadoria{' - ' + fornecedor if fornecedor else ''} ({len(ids)} produto(s), {unidades} un.)")
+            db.execute(q("compra_conta"), (fk_venc, body.fk_forma_pagamento, total, historico))
+            id_transacao, numero = db.fetchone()
+            db.commit()
+        except HTTPException:
+            db.rollback()
+            raise
+        except _errors.ForeignKeyViolation:
+            db.rollback()
+            raise HTTPException(422, "Fornecedor, produto ou forma de pagamento inexistente. Atualize a tela e escolha de novo.")
+    return {"id_transacao": id_transacao, "numero_transacao": numero, "valor_total": total,
+            "unidades": unidades, "produtos": len(ids), "historico": historico}

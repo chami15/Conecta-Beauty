@@ -94,7 +94,7 @@ export const api = {
   vendas: {
     clientes: (search = "", limit = 30) => get(withQuery("/api/vendas/opcoes/clientes", { search, limit })),
     produtos: (search = "", limit = 30) => get(withQuery("/api/vendas/opcoes/produtos", { search, limit })),
-    pedidos: (page = 1, size = 15, status) => get(withQuery("/api/vendas/pedidos", { page, page_size: size, status })),
+    pedidos: (page = 1, size = 15, status, filtros = {}) => get(withQuery("/api/vendas/pedidos", { page, page_size: size, status, ...filtros })),
     pedido: (numero) => get(`/api/vendas/pedidos/${numero}`),
     criar: (body) => post("/api/vendas/pedidos", body),
     cotarFrete: (body) => post("/api/vendas/frete/cotacao", body),
@@ -175,6 +175,9 @@ export const api = {
     },
 
     dre: (filters) => get(withQuery("/api/financeiro/dre", filters)),
+    compras: {
+      create: (body) => post("/api/financeiro/compras", body),
+    },
     contas: {
       resumo: () => get("/api/financeiro/contas/resumo"),
       list: (tipo, situacao, page = 1, size = 15, filtros = {}) => get(withQuery("/api/financeiro/contas", { tipo, situacao, page, page_size: size, ...filtros })),
@@ -201,7 +204,10 @@ export const api = {
     skusPontoCritico: () => get("/api/estoque/skus-ponto-critico"),
     calorMovimentacao: (filters) => get(withQuery("/api/estoque/calor-movimentacao", filters)),
 
-    saldos: (page = 1, size = 20) => get(`/api/estoque/saldos?page=${page}&page_size=${size}`),
+    saldos: (page = 1, size = 20, filtros = {}) => get(withQuery("/api/estoque/saldos", { page, page_size: size, ...filtros })),
+    entradasSaidasMensal: (meses = 6) => get(withQuery("/api/estoque/entradas-saidas-mensal", { meses })),
+    topSaidas: (dias = 30, limite = 5) => get(withQuery("/api/estoque/top-saidas", { dias, limite })),
+    inventario: (body) => post("/api/estoque/inventario", body),
     tiposMovimentacao: () => get("/api/estoque/tipos-movimentacao"),
 
     movimentacoes: {

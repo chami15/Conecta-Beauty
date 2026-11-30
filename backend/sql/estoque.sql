@@ -115,33 +115,69 @@ ORDER BY p.nome_produto, t.ano, t.mes;
 -- ===================== SALDOS SKUs =====================
 
 --QUERY: listar_saldos
+-- Situação: CRITICO (no mínimo ou abaixo), BAIXO (até 2x o mínimo), EXCESSO (no máximo ou acima), NORMAL.
 SELECT
     p.id_produto,
     p.nome_produto,
     cat.categoria,
     p.estoque_min,
     p.estoque_max,
+    p.custo_unitario,
+    p.id_fornecedor,
+    f.nome_fornecedor,
     COALESCE(m.saldo_atual, 0) AS saldo_atual,
     CASE
         WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min THEN 'CRITICO'
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min * 2 THEN 'BAIXO'
         WHEN p.estoque_max IS NOT NULL AND COALESCE(m.saldo_atual, 0) >= p.estoque_max THEN 'EXCESSO'
         ELSE 'NORMAL'
-    END AS situacao
+    END AS situacao,
+    GREATEST(COALESCE(p.estoque_max, p.estoque_min * 3) - COALESCE(m.saldo_atual, 0), 1) AS sugestao_compra
 FROM administrativo.dim_produtos p
 LEFT JOIN administrativo.dim_categoria_produto cat ON p.id_categoria = cat.id_categoria
+LEFT JOIN administrativo.dim_fornecedor f ON f.id_fornecedor = p.id_fornecedor
 LEFT JOIN (
     SELECT DISTINCT ON (fk_produto) fk_produto, saldo_atual
     FROM estoque.fato_movimentacao_estoque
     ORDER BY fk_produto, id_movimentacao DESC
 ) m ON p.id_produto = m.fk_produto
 WHERE p.ativo = TRUE
-ORDER BY p.nome_produto
-LIMIT %s OFFSET %s;
+  AND (%(busca)s = '' OR p.nome_produto ILIKE %(like)s OR COALESCE(cat.categoria, '') ILIKE %(like)s
+       OR COALESCE(f.nome_fornecedor, '') ILIKE %(like)s)
+  AND (%(situacao)s = '' OR CASE
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min THEN 'CRITICO'
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min * 2 THEN 'BAIXO'
+        WHEN p.estoque_max IS NOT NULL AND COALESCE(m.saldo_atual, 0) >= p.estoque_max THEN 'EXCESSO'
+        ELSE 'NORMAL'
+    END = %(situacao)s)
+ORDER BY CASE CASE
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min THEN 'CRITICO'
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min * 2 THEN 'BAIXO'
+        WHEN p.estoque_max IS NOT NULL AND COALESCE(m.saldo_atual, 0) >= p.estoque_max THEN 'EXCESSO'
+        ELSE 'NORMAL'
+    END WHEN 'CRITICO' THEN 0 WHEN 'BAIXO' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END,
+         p.nome_produto
+LIMIT %(limite)s OFFSET %(offset)s;
 
 --QUERY: total_saldos
-SELECT COUNT(*) AS total FROM administrativo.dim_produtos WHERE ativo = TRUE;
-
--- ===================== CRUD MOVIMENTAÇÕES =====================
+SELECT COUNT(*) AS total
+FROM administrativo.dim_produtos p
+LEFT JOIN administrativo.dim_categoria_produto cat ON p.id_categoria = cat.id_categoria
+LEFT JOIN administrativo.dim_fornecedor f ON f.id_fornecedor = p.id_fornecedor
+LEFT JOIN (
+    SELECT DISTINCT ON (fk_produto) fk_produto, saldo_atual
+    FROM estoque.fato_movimentacao_estoque
+    ORDER BY fk_produto, id_movimentacao DESC
+) m ON p.id_produto = m.fk_produto
+WHERE p.ativo = TRUE
+  AND (%(busca)s = '' OR p.nome_produto ILIKE %(like)s OR COALESCE(cat.categoria, '') ILIKE %(like)s
+       OR COALESCE(f.nome_fornecedor, '') ILIKE %(like)s)
+  AND (%(situacao)s = '' OR CASE
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min THEN 'CRITICO'
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min * 2 THEN 'BAIXO'
+        WHEN p.estoque_max IS NOT NULL AND COALESCE(m.saldo_atual, 0) >= p.estoque_max THEN 'EXCESSO'
+        ELSE 'NORMAL'
+    END = %(situacao)s);
 
 --QUERY: listar_movimentacoes
 SELECT m.id_movimentacao,
@@ -401,3 +437,54 @@ SET status_frete = %(status)s,
                        ELSE fr.dias_atraso END
 WHERE fr.id_frete = %(id)s
 RETURNING fr.id_frete, fr.status_frete;
+
+--QUERY: resumo_situacao
+SELECT situacao, COUNT(*) AS quantidade FROM (
+    SELECT CASE
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min THEN 'CRITICO'
+        WHEN p.estoque_min > 0 AND COALESCE(m.saldo_atual, 0) <= p.estoque_min * 2 THEN 'BAIXO'
+        WHEN p.estoque_max IS NOT NULL AND COALESCE(m.saldo_atual, 0) >= p.estoque_max THEN 'EXCESSO'
+        ELSE 'NORMAL' END AS situacao
+    FROM administrativo.dim_produtos p
+    LEFT JOIN (
+        SELECT DISTINCT ON (fk_produto) fk_produto, saldo_atual
+        FROM estoque.fato_movimentacao_estoque ORDER BY fk_produto, id_movimentacao DESC
+    ) m ON p.id_produto = m.fk_produto
+    WHERE p.ativo = TRUE
+) x GROUP BY situacao;
+
+--QUERY: entradas_saidas_mensal
+-- Unidades que entraram e saíram por mês (últimos N meses, contando o atual).
+SELECT date_trunc('month', t.data)::date AS mes,
+       COALESCE(SUM(m.quantidade) FILTER (WHERE tm.natureza = 'ENTRADA'), 0) AS entradas,
+       COALESCE(SUM(m.quantidade) FILTER (WHERE tm.natureza <> 'ENTRADA'), 0) AS saidas
+FROM estoque.fato_movimentacao_estoque m
+JOIN estoque.dim_tipo_movimentacao tm ON tm.id_tipo_movimentacao = m.fk_tipo_movimentacao
+JOIN geral.dim_tempo t ON t.id_tempo = m.fk_tempo
+WHERE t.data >= (date_trunc('month', CURRENT_DATE) - (%(meses)s - 1) * INTERVAL '1 month')::date
+  AND t.data <= CURRENT_DATE
+GROUP BY 1
+ORDER BY 1;
+
+--QUERY: top_saidas
+-- Produtos que mais saíram por venda nos últimos N dias (já descontadas as devoluções de cliente).
+SELECT p.id_produto, p.nome_produto,
+       SUM(CASE WHEN tm.tipo_movimentacao = 'Venda' THEN m.quantidade
+                WHEN tm.tipo_movimentacao = 'Devolução Cliente' THEN -m.quantidade ELSE 0 END) AS quantidade
+FROM estoque.fato_movimentacao_estoque m
+JOIN estoque.dim_tipo_movimentacao tm ON tm.id_tipo_movimentacao = m.fk_tipo_movimentacao
+JOIN geral.dim_tempo t ON t.id_tempo = m.fk_tempo
+JOIN administrativo.dim_produtos p ON p.id_produto = m.fk_produto
+WHERE t.data > CURRENT_DATE - %(dias)s::int AND t.data <= CURRENT_DATE
+  AND tm.tipo_movimentacao IN ('Venda', 'Devolução Cliente')
+GROUP BY p.id_produto, p.nome_produto
+HAVING SUM(CASE WHEN tm.tipo_movimentacao = 'Venda' THEN m.quantidade
+                WHEN tm.tipo_movimentacao = 'Devolução Cliente' THEN -m.quantidade ELSE 0 END) > 0
+ORDER BY quantidade DESC
+LIMIT %(limite)s;
+
+--QUERY: inventario_movimentacao
+INSERT INTO estoque.fato_movimentacao_estoque
+    (fk_tempo, fk_produto, fk_tipo_movimentacao, quantidade, valor_unitario, valor_total,
+     saldo_anterior, saldo_atual, data_hora_movimentacao)
+VALUES (%s, %s, %s, %s, %s, %s, 0, 0, %s);

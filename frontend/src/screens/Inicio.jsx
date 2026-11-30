@@ -123,31 +123,20 @@ export default function Inicio() {
                            : { melhor: "Melhor dia", pior: "Pior dia", media: "Média diária" };
 
   /* ─── Pedidos por status ───
-     Backend retorna: [{status, quantidade}]  (lista plana)
-     Frontend espera: {confirmados, enviados, pendentes, atrasados}
+     Backend retorna: [{status, quantidade}] com os status do pedido (Pendente, Confirmado, Enviado,
+     Entregue, Cancelado). "Em aberto" = os três primeiros; Entregue e Cancelado são finais.
   */
-  const pedRaw = pedidos.data;
-  let ped = { confirmados: 0, enviados: 0, pendentes: 0, atrasados: 0 };
-  if (Array.isArray(pedRaw)) {
-    pedRaw.forEach((r) => {
-      const s = (r.status ?? "").toLowerCase();
-      const q = r.quantidade ?? 0;
-      if (s.includes("confirm"))  ped.confirmados += q;
-      else if (s.includes("envi") || s.includes("rota") || s.includes("transit")) ped.enviados += q;
-      else if (s.includes("pendent") || s.includes("aguard")) ped.pendentes += q;
-      else if (s.includes("atras") || s.includes("cancel") || s.includes("devolv")) ped.atrasados += q;
-      else ped.pendentes += q;
-    });
-  } else if (pedRaw) {
-    ped = { ...ped, ...pedRaw };
-  }
-  const pedSegmentos = [
-    { value: ped.confirmados, color: "var(--pos)" },
-    { value: ped.enviados,    color: "#9ec5ff" },
-    { value: ped.pendentes,   color: "var(--warn)" },
-    { value: ped.atrasados,   color: "var(--neg)" },
+  const STATUS_INICIO = [
+    { status: "Pendente",   label: "Pendentes",   color: "var(--warn)", aberto: true },
+    { status: "Confirmado", label: "Confirmados", color: "var(--accent)", aberto: true },
+    { status: "Enviado",    label: "Enviados",    color: "#9ec5ff", aberto: true },
+    { status: "Entregue",   label: "Entregues",   color: "var(--pos)", aberto: false },
+    { status: "Cancelado",  label: "Cancelados",  color: "var(--neg)", aberto: false },
   ];
-  const totalEmAberto = ped.confirmados + ped.enviados + ped.pendentes + ped.atrasados;
+  const porStatus = Object.fromEntries((pedidos.data || []).map((r) => [r.status, r.quantidade ?? 0]));
+  const pedLinhas = STATUS_INICIO.map((s) => ({ ...s, value: porStatus[s.status] ?? 0 }));
+  const pedSegmentos = pedLinhas.map((l) => ({ value: l.value, color: l.color }));
+  const totalEmAberto = pedLinhas.filter((l) => l.aberto).reduce((t, l) => t + l.value, 0);
 
   /* ─── Top produtos ─── */
   const tops = (topProds.data || []).map((p) => ({
@@ -285,15 +274,12 @@ export default function Inicio() {
       {/* PEDIDOS + TOP PRODUTOS */}
       <div className="grid grid-12">
         <div className="col-6">
-          <Card title="Pedidos por status" sub="EM ABERTO">
+          <Card title="Pedidos por status" sub="NO PERÍODO · EM ABERTO = PENDENTE + CONFIRMADO + ENVIADO">
             {pedidos.loading ? <LoadingState /> : pedidos.error ? <ErrorState msg={pedidos.error} /> : (
               <div className="row" style={{ alignItems: "center", gap: 24 }}>
                 <Donut size={140} centerLabel="Em aberto" centerValue={totalEmAberto} segments={pedSegmentos} />
                 <div className="stack" style={{ flex: 1, gap: 8 }}>
-                  <DonutLegend color="var(--pos)"  label="Confirmados" value={ped.confirmados ?? 0} />
-                  <DonutLegend color="#9ec5ff"      label="Enviados"    value={ped.enviados    ?? 0} />
-                  <DonutLegend color="var(--warn)"  label="Pendentes"   value={ped.pendentes   ?? 0} />
-                  <DonutLegend color="var(--neg)"   label="Atrasados"   value={ped.atrasados   ?? 0} />
+                  {pedLinhas.map((l) => <DonutLegend key={l.status} color={l.color} label={l.label} value={l.value} />)}
                 </div>
               </div>
             )}

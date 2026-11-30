@@ -91,24 +91,32 @@ def get_calor_movimentacao(ano=None, mes=None) -> list:
 # Saldos SKUs
 # ─────────────────────────────────────────────
 
-def listar_saldos(page: int = 1, page_size: int = 20) -> dict:
-    offset = (page - 1) * page_size
-    rows = executar_query("estoque:listar_saldos", params=(page_size, offset))
-    total = executar_query("estoque:total_saldos")
+def listar_saldos(page: int = 1, page_size: int = 20, busca: str = "", situacao: str = "") -> dict:
+    busca = (busca or "").strip()
+    f = {"busca": busca, "like": f"%{busca}%", "situacao": (situacao or "").upper()}
+    rows = executar_query("estoque:listar_saldos", params={**f, "limite": page_size, "offset": (page - 1) * page_size})
+    total = executar_query("estoque:total_saldos", params=f)
+    resumo = {r["situacao"]: int(r["quantidade"]) for r in executar_query("estoque:resumo_situacao")}
     return {
         "data": [
             {
+                "id": r["id_produto"],
                 "id_produto": r["id_produto"],
-                "nome_produto": r["nome_produto"],
+                "nome_produto": (r["nome_produto"] or "").strip(),
                 "categoria": r["categoria"],
                 "estoque_min": r["estoque_min"],
                 "estoque_max": r["estoque_max"],
+                "custo_unitario": float(r["custo_unitario"] or 0),
+                "id_fornecedor": r["id_fornecedor"],
+                "nome_fornecedor": r["nome_fornecedor"],
                 "saldo_atual": int(r["saldo_atual"]),
                 "situacao": r["situacao"],
+                "sugestao_compra": int(r["sugestao_compra"]),
             }
             for r in rows
         ],
         "total": int(total[0]["total"]) if total else 0,
+        "resumo_situacao": resumo,
         "page": page,
         "page_size": page_size,
     }
@@ -420,3 +428,51 @@ def mudar_status_frete(id: int, novo: str, avaria=None) -> dict:
     executar_query("estoque:mudar_status_frete", returning=True,
                    params={"status": novo, "avaria": avaria, "final": novo in FINAIS, "id": id})
     return buscar_frete(id)
+
+
+
+# ─────────────────────────────────────────────
+# Painel: entradas x saídas e produtos que mais saem; ajuste de inventário
+# ─────────────────────────────────────────────
+
+def entradas_saidas_mensal(meses: int = 6) -> list:
+    return [{"mes": str(r["mes"]), "entradas": int(r["entradas"]), "saidas": int(r["saidas"])}
+            for r in executar_query("estoque:entradas_saidas_mensal", params={"meses": meses})]
+
+
+def top_saidas(dias: int = 30, limite: int = 5) -> list:
+    return [{"id_produto": r["id_produto"], "nome_produto": (r["nome_produto"] or "").strip(),
+             "quantidade": int(r["quantidade"])}
+            for r in executar_query("estoque:top_saidas", params={"dias": dias, "limite": limite})]
+
+
+def ajustar_inventario(fk_produto: int, contada: int, motivo: str | None = None) -> dict:
+    """Contagem física: grava a diferença como Ajuste Inventário + ou - (o trigger atualiza o saldo)."""
+    from datetime import datetime as _dt
+    from utils.db import Database
+    from utils.sql_manager import sql_manager
+    from app.api.analytics.vendas import _id_tempo, _tipo_movimentacao
+
+    with Database() as db:
+        try:
+            db.execute("""SELECT p.nome_produto, p.custo_unitario,
+                                 COALESCE((SELECT saldo_atual FROM estoque.fato_movimentacao_estoque
+                                            WHERE fk_produto = p.id_produto ORDER BY id_movimentacao DESC LIMIT 1), 0)
+                          FROM administrativo.dim_produtos p WHERE p.id_produto = %s""", (fk_produto,))
+            linha = db.fetchone()
+            if not linha:
+                raise HTTPException(404, "Produto não encontrado")
+            nome, custo, saldo = linha[0].strip(), float(linha[1] or 0), int(linha[2])
+            diferenca = contada - saldo
+            if diferenca == 0:
+                raise HTTPException(422, f"A contagem ({contada}) é igual ao saldo do sistema: não há o que ajustar.")
+            agora = _dt.now().replace(microsecond=0)
+            tipo = _tipo_movimentacao(db, "Ajuste Inventário +" if diferenca > 0 else "Ajuste Inventário -")
+            qtd = abs(diferenca)
+            db.execute(sql_manager.load_query("estoque:inventario_movimentacao"),
+                       (_id_tempo(db, agora), fk_produto, tipo, qtd, custo, round(qtd * custo, 2), agora))
+            db.commit()
+        except HTTPException:
+            db.rollback()
+            raise
+    return {"produto": nome, "saldo_anterior": saldo, "saldo_atual": contada, "diferenca": diferenca}

@@ -960,3 +960,29 @@ export const StockLevel = ({ saldo, min, max }) => {
     </div>
   );
 };
+
+/* ── Busca remota para SearchSelect (listas grandes) ── */
+// Busca no servidor com atraso curto, guardando tudo que já veio (para manter o item escolhido na lista).
+export function useBuscaRemota(buscar) {
+  const [resultados, setResultados] = useState([]);
+  const cache = useRef(new Map());
+  const timer = useRef(null);
+  const rodar = (termo) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      try {
+        const lista = await buscar(termo);
+        lista.forEach((r) => cache.current.set(String(r.id), r));
+        setResultados(lista);
+      } catch (_) { /* a lista só fica como estava */ }
+    }, 250);
+  };
+  useEffect(() => { rodar(""); return () => clearTimeout(timer.current); }, []);
+  const opcoes = (selecionado, rotulo) => {
+    const lista = [...resultados];
+    const sel = cache.current.get(String(selecionado));
+    if (sel && !lista.some((r) => String(r.id) === String(selecionado))) lista.unshift(sel);
+    return lista.map((r) => ({ value: r.id, label: rotulo(r) }));
+  };
+  return { rodar, opcoes, porId: (id) => cache.current.get(String(id)) };
+}

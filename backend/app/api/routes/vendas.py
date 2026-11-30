@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Optional
 
@@ -94,9 +94,12 @@ def cotar_frete(body: CotacaoBody):
 
 @router.get("/pedidos")
 def listar_pedidos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
-                   status: Optional[StatusPedido] = None):
+                   status: Optional[StatusPedido] = None, de: Optional[date] = None, ate: Optional[date] = None,
+                   canal: Optional[int] = None, search: str = ""):
+    if de and ate and de > ate:
+        raise HTTPException(422, "A data inicial do filtro é depois da data final. Inverta as datas.")
     try:
-        return analytics.listar_pedidos(page, page_size, status.value if status else None)
+        return analytics.listar_pedidos(page, page_size, status.value if status else None, de, ate, canal, search)
     except Exception as e:
         raise traduzir_erro(e)
 

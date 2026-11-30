@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { I } from "../components/icons";
 import { Card, KPI, Drawer, Field, ErrorCard, AvisoSucesso, ErrorState, LoadingState, Pagination, useApi, fmt, parseNum } from "../components/ui";
 import { api } from "../api";
+import CompraDrawer from "../components/CompraDrawer";
 
 // Painel operacional do financeiro: o que receber e o que pagar, o que venceu e o que vence logo.
 // Análises (DRE, receita x despesa, mix) ficam no Power BI.
@@ -34,6 +35,7 @@ export default function FinanceiroContas() {
   const [erro, setErro] = useState(null);
   const [baixa, setBaixa] = useState(null);   // conta sendo baixada
   const [nova, setNova] = useState(false);
+  const [compra, setCompra] = useState(false);
   const [periodo, setPeriodo] = useState({ de: "", ate: "" });
   const [categoria, setCategoria] = useState("");
   const periodoInvalido = periodo.de && periodo.ate && periodo.de > periodo.ate;
@@ -69,7 +71,7 @@ export default function FinanceiroContas() {
     { id: "vencidas", label: "Vencidas", qtd: r.vencidas_qtd, valor: r.vencidas_valor },
     { id: "hoje", label: "Vencem hoje", qtd: r.hoje_qtd, valor: r.hoje_valor },
     { id: "semana", label: "Próximos 7 dias", qtd: r.semana_qtd, valor: r.semana_valor },
-    { id: "abertas", label: "Total em aberto", qtd: r.abertas_qtd, valor: r.abertas_valor },
+    { id: "liquidadas", label: tipo === "receber" ? "Recebido no mês" : "Pago no mês", qtd: r.mes_qtd, valor: r.mes_valor, mes: true },
   ];
 
   return (
@@ -84,6 +86,11 @@ export default function FinanceiroContas() {
           ))}
         </div>
         <div style={{ flex: 1 }} />
+        {tipo === "pagar" && (
+          <button className="btn" data-testid="nova-compra" onClick={() => setCompra(true)}>
+            <I.box size={13} /> Nova compra de mercadoria
+          </button>
+        )}
         <button className="btn primary" data-testid="nova-conta" onClick={() => setNova(true)}>
           <I.plus size={13} stroke={2.2} /> Nova conta a {tipo}
         </button>
@@ -95,9 +102,14 @@ export default function FinanceiroContas() {
       {resumo.error ? <ErrorState msg={resumo.error} onRetry={resumo.reload} /> : (
         <div className="grid grid-4" style={{ marginBottom: 16 }}>
           {cards.map((c) => (
-            <button key={c.id} className={"card-botao" + (situacao === c.id ? " ativo" : "")} onClick={() => setSituacao(c.id)}
+            <button key={c.id} className={"card-botao" + (situacao === c.id ? " ativo" : "")}
+              onClick={() => {
+                setSituacao(c.id);
+                // "no mês": abre o extrato já filtrado do dia 1 até hoje
+                setPeriodo(c.mes ? { de: hojeISO().slice(0, 8) + "01", ate: hojeISO() } : { de: "", ate: "" });
+              }}
               data-testid={`card-${c.id}`}>
-              <KPI label={`${c.label} · a ${tipo}`} value={fmt.brl(c.valor)} footnote={`${fmt.int(c.qtd)} conta(s)`} />
+              <KPI label={c.mes ? c.label : `${c.label} · a ${tipo}`} value={fmt.brl(c.valor)} footnote={`${fmt.int(c.qtd)} conta(s)`} />
             </button>
           ))}
         </div>
@@ -124,6 +136,7 @@ export default function FinanceiroContas() {
             <select data-testid="filtro-categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
               <option value="">Todas</option>
               {tipo === "receber" && <option value="Vendas">Vendas</option>}
+              {tipo === "pagar" && <option value="Compra de mercadorias">Compra de mercadorias</option>}
               {(categorias.data?.[tipo] || []).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
@@ -187,6 +200,18 @@ export default function FinanceiroContas() {
             setBaixa(null);
             setErro(null);
             setAviso(`Conta #${c.numero_transacao} marcada como ${tipo === "receber" ? "recebida" : "paga"} em ${dataBR(c.data_pagamento)}.`);
+            recarregar();
+          }}
+        />
+      )}
+      {compra && (
+        <CompraDrawer
+          onClose={() => setCompra(false)}
+          onFeito={(r) => {
+            setCompra(false);
+            setErro(null);
+            setAviso(`Compra registrada: ${r.unidades} un. entraram no estoque e a conta #${r.numero_transacao} (${fmt.brl(r.valor_total)}) está em A pagar.`);
+            setSituacao("abertas");
             recarregar();
           }}
         />

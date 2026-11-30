@@ -74,10 +74,12 @@ def _fmt_pedido(r) -> dict:
     }
 
 
-def listar_pedidos(page: int, page_size: int, status: str | None) -> dict:
-    rows = executar_query("pedidos:listar_pedidos", params=(status, status, page_size, (page - 1) * page_size))
-    total = executar_query("pedidos:total_pedidos", params=(status, status))
-    resumo = {r["status_pedido"]: int(r["quantidade"]) for r in executar_query("pedidos:resumo_status")}
+def listar_pedidos(page: int, page_size: int, status: str | None, de=None, ate=None, canal=None, busca: str = "") -> dict:
+    busca = (busca or "").strip()
+    f = {"status": status, "de": de, "ate": ate, "canal": canal, "busca": busca, "like": f"%{busca}%"}
+    rows = executar_query("pedidos:listar_pedidos", params={**f, "limite": page_size, "offset": (page - 1) * page_size})
+    total = executar_query("pedidos:total_pedidos", params=f)
+    resumo = {r["status_pedido"]: int(r["quantidade"]) for r in executar_query("pedidos:resumo_status", params=f)}
     return {"data": [_fmt_pedido(r) for r in rows], "total": int(total[0]["total"]),
             "page": page, "page_size": page_size, "resumo_status": resumo}
 

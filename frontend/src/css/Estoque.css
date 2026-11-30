@@ -6,3 +6,12 @@
   background: transparent; color: var(--fg-3); cursor: pointer;
 }
 .select-problema option { background: var(--bg-2); color: #fff; }
+
+/* Repor estoque (painel) */
+.repor-lista { display: flex; flex-direction: column; }
+.repor-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.repor-item:last-child { border-bottom: none; }
+.repor-nome { color: var(--fg); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -7,9 +7,11 @@ import {
 import { api } from "../api";
 import "../css/Estoque.css";
 import EstoqueOperacional from "./EstoqueOperacional";
+import EstoqueProdutos from "./EstoqueProdutos";
 
 export default function Estoque({ dateFrom, dateTo }) {
   const [route, setRoute] = useState("painel");
+  const [situacaoProdutos, setSituacaoProdutos] = useState("");
   const [selected, setSelected] = useState(new Set());
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState("create");
@@ -177,7 +179,9 @@ export default function Estoque({ dateFrom, dateTo }) {
           </div>
         </div>
         {route === "painel"
-          ? <EstoqueOperacional key={crudReload} />
+          ? <EstoqueOperacional key={crudReload} onVerProdutos={(sit) => { setSituacaoProdutos(sit); setRoute("produtos"); }} />
+          : route === "produtos"
+          ? <EstoqueProdutos key={situacaoProdutos} situacaoInicial={situacaoProdutos} />
           : <EstoqueCrud entity={route} page={page} onPage={setPage}
               selected={selected} toggle={toggle} setSelected={setSelected}
               reload={crudReload}
