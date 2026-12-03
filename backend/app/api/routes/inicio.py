@@ -38,8 +38,8 @@ def top_produtos(ano: int | None = Query(None), mes: int | None = Query(None, ge
 
 
 @router.get("/saude")
-def saude():
+def saude(ano: int | None = Query(None), mes: int | None = Query(None, ge=1, le=12)):
     try:
-        return analytics.get_saude_empresa()
+        return analytics.get_saude_empresa(ano=ano, mes=mes)
     except Exception as e:
         raise traduzir_erro(e)

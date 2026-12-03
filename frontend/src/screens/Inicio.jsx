@@ -84,7 +84,7 @@ export default function Inicio() {
   const fat      = useApi(() => api.inicio.faturamentoDiario(timeParams), [filter.scope, filter.year, filter.month]);
   const pedidos  = useApi(() => api.inicio.pedidosPorStatus(timeParams), [filter.scope, filter.year, filter.month]);
   const topProds = useApi(() => api.inicio.topProdutos(timeParams), [filter.scope, filter.year, filter.month]);
-  const saude    = useApi(() => api.inicio.saude(), []);
+  const saude    = useApi(() => api.inicio.saude(timeParams), [filter.scope, filter.year, filter.month]);
   /* ML — ignora silenciosamente se modelo não treinado (404) */
   const mlPrev   = useApi(() => api.ml.previsao(3).catch(() => null), []);
 
@@ -152,7 +152,7 @@ export default function Inicio() {
      Frontend espera: score (número), components (array com {label, score})
   */
   const sau   = saude.data || {};
-  const score = sau.score ?? sau.score_geral ?? sau.saude_geral ?? 0;
+  const score = sau.score_geral ?? null;
   const compRaw = sau.componentes || sau.components;
   const components = Array.isArray(compRaw)
     ? compRaw
@@ -249,19 +249,22 @@ export default function Inicio() {
         </div>
 
         <div className="col-4" style={{ display: "flex" }}>
-          <Card title="Saúde da empresa" sub="ÍNDICE COMPOSTO" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+          <Card title="Saúde da empresa" sub={"ÍNDICE COMPOSTO" + (sau.periodo ? " · " + sau.periodo.toUpperCase() : "")} style={{ flex: 1, display: "flex", flexDirection: "column" }}>
             {saude.loading ? <LoadingState /> : saude.error ? <ErrorState msg={saude.error} /> : (
               <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-around", gap: 16 }}>
                 <div style={{ display: "grid", placeItems: "center" }}>
-                  <Gauge value={Math.round(score)} max={100} label="Score geral" status={statusFor(score)} size={200} />
+                  {score == null
+                    ? <p style={{ color: "var(--fg-4)", fontSize: 13, padding: "40px 0" }}>Sem dados para calcular neste período.</p>
+                    : <Gauge value={Math.round(score)} max={100} label="Score geral" status={statusFor(score)} size={200} />}
                 </div>
                 <div className="stack" style={{ gap: 12 }}>
                   {components.length > 0
                     ? components.map((c, i) => (
-                        <HealthLine key={i}
-                          label={c.label ?? c.nome ?? c.componente}
-                          value={Math.round(c.score ?? c.valor ?? 0)}
-                          status={statusFor(c.score ?? c.valor ?? 0)} />
+                        <HealthLine key={c.chave ?? i}
+                          label={c.label}
+                          value={c.score == null ? null : Math.round(c.score)}
+                          detalhe={c.detalhe}
+                          status={statusFor(c.score ?? 0)} />
                       ))
                     : <p style={{ color: "var(--fg-4)", fontSize: 13, padding: "20px 0", textAlign: "center" }}>Sem dados disponíveis para o período selecionado.</p>
                   }

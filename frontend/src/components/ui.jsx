@@ -877,15 +877,17 @@ export const Stat = ({ label, value, sub, pos, neg }) => (
 );
 
 /* ── Health line ── */
-export const HealthLine = ({ label, value, status }) => {
+export const HealthLine = ({ label, value, status, detalhe }) => {
   const color = status === "neg" ? "var(--neg)" : status === "warn" ? "var(--warn)" : "var(--pos)";
+  const semDado = value == null;
   return (
-    <div>
+    <div title={detalhe || undefined}>
       <div className="row between" style={{ marginBottom: 4, fontSize: 12 }}>
         <span style={{ color: "var(--fg-2)" }}>{label}</span>
-        <span className="mono" style={{ color: "var(--fg-3)" }}>{value}/100</span>
+        <span className="mono" style={{ color: "var(--fg-3)" }}>{semDado ? "—" : `${value}/100`}</span>
       </div>
-      <div className="bar"><i style={{ width: `${value}%`, background: color }} /></div>
+      <div className="bar"><i style={{ width: semDado ? 0 : `${value}%`, background: color }} /></div>
+      {detalhe && <div style={{ marginTop: 3, fontSize: 11, color: "var(--fg-4)" }}>{detalhe}</div>}
     </div>
   );
 };

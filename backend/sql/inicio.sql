@@ -74,24 +74,27 @@ ORDER BY faturamento DESC
 LIMIT 5;
 
 --QUERY: saude_vendas
+-- Faturamento do período e do mesmo período um ano antes (sem cancelados).
 SELECT
-    COALESCE(SUM(CASE WHEN t.data >= CURRENT_DATE - INTERVAL '30 days'
-                 THEN v.valor_total ELSE 0 END), 0) AS faturamento_atual,
-    COALESCE(SUM(CASE WHEN t.data BETWEEN CURRENT_DATE - INTERVAL '60 days'
-                AND CURRENT_DATE - INTERVAL '31 days'
-                THEN v.valor_total ELSE 0 END), 0) AS faturamento_anterior
+    COALESCE(SUM(v.valor_total) FILTER (WHERE t.data BETWEEN %(ini)s AND %(fim)s), 0)         AS faturamento_atual,
+    COALESCE(SUM(v.valor_total) FILTER (WHERE t.data BETWEEN %(ini_ant)s AND %(fim_ant)s), 0) AS faturamento_anterior
 FROM financeiro.fato_venda v
 JOIN financeiro.fato_pedido pd_ok ON pd_ok.numero_pedido = v.numero_pedido AND pd_ok.status_pedido <> 'Cancelado'  -- pedido cancelado não é faturamento
-JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo;
+JOIN geral.dim_tempo t ON v.fk_tempo = t.id_tempo
+WHERE t.data BETWEEN %(ini_ant)s AND %(fim)s;
 
 --QUERY: saude_margem
+-- Margem líquida do período pelo vencimento: receitas menos todas as despesas (CMV, folha, impostos...).
 SELECT
-    COALESCE(SUM(CASE WHEN tipo_transacao = 'Credito' THEN valor_total_transacao ELSE 0 END), 0) AS receitas,
-    COALESCE(SUM(CASE WHEN tipo_transacao = 'Debito'  THEN valor_total_transacao ELSE 0 END), 0) AS despesas
-FROM financeiro.fato_transacao_financeira
-WHERE status_transacao IN ('Confirmada', 'Paga');
+    COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE tf.tipo_transacao = 'Credito'), 0) AS receitas,
+    COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE tf.tipo_transacao = 'Debito'), 0)  AS despesas
+FROM financeiro.fato_transacao_financeira tf
+JOIN geral.dim_tempo t ON tf.fk_data_pagamento = t.id_tempo
+WHERE tf.status_transacao <> 'Cancelada'
+  AND t.data BETWEEN %(ini)s AND %(fim)s;
 
 --QUERY: saude_estoque
+-- Situação atual (estoque não tem período): produtos ativos no mínimo ou abaixo.
 SELECT
     COUNT(*) AS total_skus,
     COUNT(CASE WHEN p.estoque_min > 0
@@ -108,15 +111,23 @@ LEFT JOIN (
 WHERE p.ativo = TRUE;
 
 --QUERY: saude_inadimplencia
+-- Receitas que venceram no período (até ontem): quanto ainda não foi recebido.
 SELECT
-    COUNT(CASE WHEN status_transacao = 'Prevista' THEN 1 END) AS previstas,
-    COUNT(*) AS total
-FROM financeiro.fato_transacao_financeira
-WHERE tipo_transacao = 'Credito';
+    COALESCE(SUM(tf.valor_total_transacao), 0)                                                  AS vencido_total,
+    COALESCE(SUM(tf.valor_total_transacao) FILTER (WHERE tf.status_transacao <> 'Paga'), 0)     AS vencido_aberto
+FROM financeiro.fato_transacao_financeira tf
+JOIN geral.dim_tempo t ON tf.fk_data_pagamento = t.id_tempo
+WHERE tf.tipo_transacao = 'Credito'
+  AND tf.status_transacao <> 'Cancelada'
+  AND t.data BETWEEN %(ini)s AND LEAST(%(fim)s, CURRENT_DATE - 1);
 
 --QUERY: saude_logistica
+-- Fretes dos pedidos do período que já terminaram: entregues no prazo / (entregues + devolvidos + extraviados).
 SELECT
     COUNT(*) AS total_fretes,
-    COUNT(CASE WHEN status_frete = 'Entregue'
-                AND (dias_atraso IS NULL OR dias_atraso <= 0) THEN 1 END) AS no_prazo
-FROM estoque.fato_pedido_frete;
+    COUNT(*) FILTER (WHERE f.status_frete = 'Entregue' AND COALESCE(f.dias_atraso, 0) <= 0) AS no_prazo
+FROM estoque.fato_pedido_frete f
+JOIN financeiro.fato_pedido p ON p.numero_pedido = f.numero_pedido
+JOIN geral.dim_tempo t ON p.fk_tempo = t.id_tempo
+WHERE f.status_frete IN ('Entregue', 'Devolvido', 'Extraviado')
+  AND t.data BETWEEN %(ini)s AND %(fim)s;

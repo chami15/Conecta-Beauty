@@ -87,7 +87,7 @@ export const api = {
     faturamentoDiario: (filters) => get(withQuery("/api/inicio/faturamento-diario", filters)),
     pedidosPorStatus: (filters) => get(withQuery("/api/inicio/pedidos-por-status", filters)),
     topProdutos: (filters) => get(withQuery("/api/inicio/top-produtos", filters)),
-    saude: () => get("/api/inicio/saude"),
+    saude: (filters) => get(withQuery("/api/inicio/saude", filters)),
   },
 
   // ─── Vendas (operação) ─────────────────────────────────

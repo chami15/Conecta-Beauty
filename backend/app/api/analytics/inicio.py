@@ -1,4 +1,9 @@
+import calendar
+from datetime import date, timedelta
+
 from utils.query_executor import executar_query
+
+MESES_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 
 
 def _time_params(ano=None, mes=None):
@@ -50,64 +55,110 @@ def get_top5_produtos(ano=None, mes=None) -> list:
     ]
 
 
-def get_saude_empresa() -> dict:
-    # --- Vendas: tendência últimos 30 dias vs 30 dias anteriores ---
-    vendas = executar_query("inicio:saude_vendas")
-    fat_atual = float(vendas[0]["faturamento_atual"]) if vendas else 0.0
-    fat_anterior = float(vendas[0]["faturamento_anterior"]) if vendas else 0.0
+def _menos_um_ano(d: date) -> date:
+    try:
+        return d.replace(year=d.year - 1)
+    except ValueError:  # 29/02
+        return d.replace(year=d.year - 1, day=28)
 
-    if fat_anterior > 0:
-        score_vendas = min(100.0, (fat_atual / fat_anterior) * 100)
+
+def _periodo_saude(ano=None, mes=None, hoje: date | None = None):
+    """Intervalo avaliado e o mesmo intervalo um ano antes. Período ainda em andamento vai só até hoje,
+    para não comparar um ano parcial com um ano cheio. Sem ano: últimos 12 meses."""
+    hoje = hoje or date.today()
+    if ano and mes:
+        ini = date(ano, mes, 1)
+        fim = date(ano, mes, calendar.monthrange(ano, mes)[1])
+        rotulo = f"{MESES_PT[mes - 1]}/{ano}"
+    elif ano:
+        ini, fim, rotulo = date(ano, 1, 1), date(ano, 12, 31), str(ano)
     else:
-        score_vendas = 100.0 if fat_atual > 0 else 50.0
+        ini, fim, rotulo = hoje - timedelta(days=364), hoje, "últimos 12 meses"
+    fim = min(fim, hoje)
+    return {"ini": ini, "fim": fim, "ini_ant": _menos_um_ano(ini), "fim_ant": _menos_um_ano(fim)}, rotulo
 
-    # --- Margem: (receita - despesa) / receita ---
-    margem_row = executar_query("inicio:saude_margem")
-    receitas = float(margem_row[0]["receitas"]) if margem_row else 0.0
-    despesas = float(margem_row[0]["despesas"]) if margem_row else 0.0
 
+def _limitar(x: float) -> float:
+    return max(0.0, min(100.0, x))
+
+
+def _brl(v: float) -> str:
+    if abs(v) >= 1_000_000:
+        return f"R$ {v / 1_000_000:.2f} mi".replace(".", ",")
+    if abs(v) >= 1_000:
+        return f"R$ {v / 1_000:.1f} mil".replace(".", ",")
+    return f"R$ {v:.0f}"
+
+
+def _pct(v: float, sinal=False) -> str:
+    return (f"{v:+.1f}%" if sinal else f"{v:.1f}%").replace(".", ",")
+
+
+def get_saude_empresa(ano=None, mes=None) -> dict:
+    """Índice de 0 a 100 de cinco indicadores do período escolhido (estoque é sempre a situação atual).
+    Cada indicador tem uma régua simples; o geral é a média ponderada dos que têm dados."""
+    p, rotulo = _periodo_saude(ano, mes)
+    comp = []
+
+    def add(chave, label, peso, score, detalhe):
+        comp.append({"chave": chave, "label": label, "peso": peso,
+                     "score": None if score is None else round(score, 1), "detalhe": detalhe})
+
+    if p["fim"] < p["ini"]:  # período no futuro
+        for chave, label, peso in (("vendas", "Vendas", 25), ("margem", "Margem", 25), ("estoque", "Estoque", 20),
+                                   ("inadimplencia", "Inadimplência", 15), ("logistica", "Logística", 15)):
+            add(chave, label, peso, None, "período ainda não começou")
+        return {"score_geral": None, "periodo": rotulo, "componentes": comp}
+
+    # Vendas: crescimento sobre o mesmo período do ano anterior. 0% = 50; +20% ou mais = 100; -20% ou menos = 0.
+    r = executar_query("inicio:saude_vendas", params=p)[0]
+    atual, anterior = float(r["faturamento_atual"]), float(r["faturamento_anterior"])
+    if anterior > 0:
+        cresc = (atual / anterior - 1) * 100
+        add("vendas", "Vendas", 25, _limitar(50 + cresc * 2.5), f"{_pct(cresc, True)} sobre o mesmo período do ano anterior")
+    elif atual > 0:
+        add("vendas", "Vendas", 25, None, "sem vendas no ano anterior para comparar")
+    else:
+        add("vendas", "Vendas", 25, None, "sem vendas no período")
+
+    # Margem líquida (receitas - todas as despesas) / receitas. 0% ou menos = 0; 30% ou mais = 100.
+    r = executar_query("inicio:saude_margem", params=p)[0]
+    receitas, despesas = float(r["receitas"]), float(r["despesas"])
     if receitas > 0:
-        margem_pct = ((receitas - despesas) / receitas) * 100
-        score_margem = min(100.0, max(0.0, margem_pct * 3))  # 33% margem → 100
+        margem = (receitas - despesas) / receitas * 100
+        add("margem", "Margem", 25, _limitar(margem / 30 * 100), f"margem líquida de {_pct(margem)}")
     else:
-        score_margem = 0.0
+        add("margem", "Margem", 25, None, "sem receitas no período")
 
-    # --- Estoque: SKUs acima do estoque mínimo ---
-    estoque_row = executar_query("inicio:saude_estoque")
-    total_skus = int(estoque_row[0]["total_skus"]) if estoque_row else 0
-    skus_alerta = int(estoque_row[0]["skus_em_alerta"]) if estoque_row else 0
+    # Estoque (hoje): % de produtos ativos acima do mínimo.
+    r = executar_query("inicio:saude_estoque")[0]
+    total, alerta = int(r["total_skus"]), int(r["skus_em_alerta"])
+    if total > 0:
+        add("estoque", "Estoque", 20, (total - alerta) / total * 100,
+            f"hoje: {alerta} de {total} produtos no mínimo ou abaixo")
+    else:
+        add("estoque", "Estoque", 20, None, "sem produtos ativos")
 
-    score_estoque = ((total_skus - skus_alerta) / total_skus * 100) if total_skus > 0 else 100.0
+    # Inadimplência: do que venceu no período, quanto não foi recebido. 0% = 100; 10% ou mais = 0.
+    r = executar_query("inicio:saude_inadimplencia", params=p)[0]
+    vencido, aberto = float(r["vencido_total"]), float(r["vencido_aberto"])
+    if vencido > 0:
+        taxa = aberto / vencido * 100
+        add("inadimplencia", "Inadimplência", 15, _limitar(100 - taxa * 10),
+            f"{_brl(aberto)} vencidos sem receber ({_pct(taxa)})")
+    else:
+        add("inadimplencia", "Inadimplência", 15, None, "nenhuma receita venceu no período")
 
-    # --- Inadimplência: transações de crédito ainda Previstas ---
-    inadimp_row = executar_query("inicio:saude_inadimplencia")
-    previstas = int(inadimp_row[0]["previstas"]) if inadimp_row else 0
-    total_rec = int(inadimp_row[0]["total"]) if inadimp_row else 0
+    # Logística: fretes concluídos no prazo.
+    r = executar_query("inicio:saude_logistica", params=p)[0]
+    fretes, no_prazo = int(r["total_fretes"]), int(r["no_prazo"])
+    if fretes > 0:
+        add("logistica", "Logística", 15, no_prazo / fretes * 100,
+            f"{no_prazo} de {fretes} entregas no prazo")
+    else:
+        add("logistica", "Logística", 15, None, "nenhuma entrega concluída no período")
 
-    score_inadimplencia = ((total_rec - previstas) / total_rec * 100) if total_rec > 0 else 100.0
-
-    # --- Logística: fretes entregues no prazo ---
-    log_row = executar_query("inicio:saude_logistica")
-    total_fretes = int(log_row[0]["total_fretes"]) if log_row else 0
-    no_prazo = int(log_row[0]["no_prazo"]) if log_row else 0
-
-    score_logistica = (no_prazo / total_fretes * 100) if total_fretes > 0 else 100.0
-
-    score_geral = (
-        score_vendas * 0.25 +
-        score_margem * 0.25 +
-        score_estoque * 0.20 +
-        score_inadimplencia * 0.15 +
-        score_logistica * 0.15
-    )
-
-    return {
-        "score_geral": round(score_geral, 1),
-        "componentes": {
-            "vendas": round(score_vendas, 1),
-            "margem": round(score_margem, 1),
-            "estoque": round(score_estoque, 1),
-            "inadimplencia": round(score_inadimplencia, 1),
-            "logistica": round(score_logistica, 1),
-        },
-    }
+    validos = [c for c in comp if c["score"] is not None]
+    peso = sum(c["peso"] for c in validos)
+    geral = sum(c["score"] * c["peso"] for c in validos) / peso if peso else None
+    return {"score_geral": None if geral is None else round(geral, 1), "periodo": rotulo, "componentes": comp}
