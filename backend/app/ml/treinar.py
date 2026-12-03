@@ -73,6 +73,13 @@ def meses_completos(rows: list[dict]) -> list[dict]:
     return rows
 
 
+def ultimo_mes_completo():
+    """(ano, mes) do último mês fechado com vendas no banco: é até onde o modelo deveria ir."""
+    rows = executar_query("analytics:faturamento_mensal_ml")
+    rows = meses_completos(sorted(rows, key=lambda r: (int(r["ano"]), int(r["mes"]))))
+    return (int(rows[-1]["ano"]), int(rows[-1]["mes"])) if rows else None
+
+
 def gravar_previsao_banco(resultado: dict) -> int:
     """Regrava ml.previsao_faturamento com o real x previsto de cada mês e os próximos meses.
 

@@ -1,6 +1,9 @@
+import logging
+import threading
+
 from fastapi import APIRouter, HTTPException, Query
 from app.ml import predictor
-from app.ml.treinar import treinar_modelo as _treinar_modelo
+from app.ml.treinar import treinar_modelo as _treinar_modelo, ultimo_mes_completo
 from app.ml import kmeans
 from utils.erros import traduzir_erro
 
@@ -32,12 +35,35 @@ def treinar_modelo():
         raise traduzir_erro(e)
 
 
+_trava_treino = threading.Lock()
+
+
+def _garantir_modelo_atual():
+    """Retreina o MLP quando ele não existe ou parou num mês anterior ao último mês fechado do banco.
+    O modelo salvo no backend não é o mesmo da Azure Function: sem isso, ele ficaria preso nos dados
+    do dia em que foi treinado e a previsão não chegaria aos meses novos."""
+    with _trava_treino:
+        try:
+            alvo = ultimo_mes_completo()
+            if alvo is None:
+                return
+            if predictor.modelo_disponivel():
+                predictor.carregar()
+                if tuple(predictor._meta["meses_meta"][-1]) >= alvo:
+                    return
+            _treinar_modelo()
+            predictor.recarregar()
+        except Exception as e:  # sem conseguir retreinar, segue com o modelo que houver
+            logging.warning("Retreino automático do MLP falhou: %s", e)
+
+
 @router.get("/previsao")
 def previsao_faturamento(
     horizonte: int = Query(3, ge=1, le=12, description="Meses à frente para prever"),
 ):
     """Retorna a previsão de faturamento para os próximos N meses usando MLP."""
     try:
+        _garantir_modelo_atual()
         return predictor.prever(horizonte=horizonte)
     except FileNotFoundError as e:
         raise HTTPException(404, str(e))
