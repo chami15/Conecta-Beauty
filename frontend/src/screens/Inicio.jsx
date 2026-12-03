@@ -277,10 +277,10 @@ export default function Inicio() {
 
       {/* PEDIDOS + TOP PRODUTOS */}
       <div className="grid grid-12">
-        <div className="col-6">
-          <Card title="Pedidos por status" sub="NO PERÍODO · EM ABERTO = PENDENTE + CONFIRMADO + ENVIADO">
+        <div className="col-6" style={{ display: "flex" }}>
+          <Card title="Pedidos por status" sub="NO PERÍODO · EM ABERTO = PENDENTE + CONFIRMADO + ENVIADO" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
             {pedidos.loading ? <LoadingState /> : pedidos.error ? <ErrorState msg={pedidos.error} /> : (
-              <div className="row" style={{ alignItems: "center", gap: 24 }}>
+              <div className="row" style={{ alignItems: "center", gap: 24, flex: 1 }}>
                 <Donut size={140} centerLabel="Em aberto" centerValue={totalEmAberto} segments={pedSegmentos} />
                 <div className="stack" style={{ flex: 1, gap: 8 }}>
                   {pedLinhas.map((l) => <DonutLegend key={l.status} color={l.color} label={l.label} value={l.value} />)}
@@ -290,8 +290,8 @@ export default function Inicio() {
           </Card>
         </div>
 
-        <div className="col-6">
-          <Card title="Top 5 produtos" sub="POR FATURAMENTO">
+        <div className="col-6" style={{ display: "flex" }}>
+          <Card title="Top 5 produtos" sub="POR FATURAMENTO" style={{ flex: 1 }}>
             {topProds.loading ? <LoadingState /> : topProds.error ? <ErrorState msg={topProds.error} /> : (
               tops.length > 0
                 ? <BarList showRank color="var(--pos)" items={tops} />
