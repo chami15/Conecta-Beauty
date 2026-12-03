@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS administrativo.dim_fornecedor(
     telefone VARCHAR(20),
     id_localizacao INT REFERENCES geral.dim_localizacao(id_localizacao),
     endereco_completo VARCHAR(100),
+    ativo BOOLEAN NOT NULL DEFAULT TRUE, -- inativo: some da compra de mercadoria, mas o histórico continua
     created_at TIMESTAMP DEFAULT NOW(),
     update_at TIMESTAMP DEFAULT NOW()
 );
@@ -109,7 +110,8 @@ CREATE INDEX IF NOT EXISTS idx_produto_fornecedor ON administrativo.dim_produtos
 -- Tabelas do schema financeiro
 CREATE TABLE IF NOT EXISTS financeiro.dim_forma_pagamento(
     id_forma_pagamento SERIAL PRIMARY KEY,
-    forma_pagamento VARCHAR(50) NOT NULL UNIQUE
+    forma_pagamento VARCHAR(50) NOT NULL UNIQUE,
+    ativo BOOLEAN NOT NULL DEFAULT TRUE -- inativa: some da venda e da compra, mas o histórico continua
 
      -- sem lista fixa: novas formas (ex.: Crediário, Vale) são cadastradas pela tela Administrativo
      CONSTRAINT ck_tipo_pagamento_nome CHECK (length(trim(forma_pagamento)) >= 2)

@@ -48,6 +48,7 @@ class TransacaoBody(BaseModel):
 class FormaPagamentoBody(BaseModel):
     # Texto livre (ex.: Crediário). Precisa da migracao_v3.sql no banco que já existia.
     forma_pagamento: str = Field(min_length=2, max_length=50)
+    ativo: bool = True
 
 
 # ─────────────────────────────────────────────

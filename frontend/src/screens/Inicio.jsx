@@ -204,8 +204,8 @@ export default function Inicio() {
 
       {/* FATURAMENTO + SAÚDE */}
       <div className="grid grid-12" style={{ marginBottom: 16 }}>
-        <div className="col-8">
-          <Card title={mensal ? "Faturamento mensal" : "Faturamento diário"}
+        <div className="col-8" style={{ display: "flex" }}>
+          <Card style={{ flex: 1 }} title={mensal ? "Faturamento mensal" : "Faturamento diário"}
             sub={showML ? "REAL X PREVISÃO DO MODELO (MLP)" : "PERÍODO SELECIONADO"}
             action={
               <>
@@ -248,14 +248,14 @@ export default function Inicio() {
           </Card>
         </div>
 
-        <div className="col-4">
-          <Card title="Saúde da empresa" sub="ÍNDICE COMPOSTO">
+        <div className="col-4" style={{ display: "flex" }}>
+          <Card title="Saúde da empresa" sub="ÍNDICE COMPOSTO" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
             {saude.loading ? <LoadingState /> : saude.error ? <ErrorState msg={saude.error} /> : (
-              <>
-                <div style={{ display: "grid", placeItems: "center", padding: "8px 0 16px" }}>
-                  <Gauge value={Math.round(score)} max={100} label="Score geral" status={statusFor(score)} />
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-around", gap: 16 }}>
+                <div style={{ display: "grid", placeItems: "center" }}>
+                  <Gauge value={Math.round(score)} max={100} label="Score geral" status={statusFor(score)} size={200} />
                 </div>
-                <div className="stack" style={{ gap: 10 }}>
+                <div className="stack" style={{ gap: 12 }}>
                   {components.length > 0
                     ? components.map((c, i) => (
                         <HealthLine key={i}
@@ -266,7 +266,7 @@ export default function Inicio() {
                     : <p style={{ color: "var(--fg-4)", fontSize: 13, padding: "20px 0", textAlign: "center" }}>Sem dados disponíveis para o período selecionado.</p>
                   }
                 </div>
-              </>
+              </div>
             )}
           </Card>
         </div>

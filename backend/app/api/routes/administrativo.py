@@ -43,6 +43,7 @@ class FornecedorBody(BaseModel):
     telefone: Optional[str] = None
     id_localizacao: Optional[int] = None
     endereco_completo: Optional[str] = None
+    ativo: bool = True
 
 
 class CanalVendaBody(BaseModel):
@@ -251,9 +252,9 @@ def deletar_produto(id: int):
 
 @router.get("/fornecedores")
 def listar_fornecedores(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
-                 search: str = "", estado: str = ""):
+                 search: str = "", estado: str = "", ativo: str = Query("", pattern="^(|ativos|inativos)$")):
     try:
-        return analytics.listar_fornecedores(page, page_size, busca=search, estado=estado)
+        return analytics.listar_fornecedores(page, page_size, busca=search, estado=estado, ativo=ativo)
     except Exception as e:
         raise traduzir_erro(e)
 

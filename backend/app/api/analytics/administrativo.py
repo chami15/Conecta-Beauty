@@ -158,6 +158,7 @@ def fmt_produto(r: dict) -> dict:
         "peso_kg": float(r["peso_kg"]) if r["peso_kg"] else None,
         "estoque_min": r["estoque_min"],
         "estoque_max": r["estoque_max"],
+        "saldo_atual": int(r["saldo_atual"]) if r.get("saldo_atual") is not None else None,
         "ativo": r["ativo"],
         "categoria": r["categoria"],
         "subcategoria": r["subcategoria"],
@@ -248,6 +249,7 @@ def fmt_fornecedor(r: dict) -> dict:
         "cidade": r["cidade"],
         "estado": r["estado"],
         "regiao": r["regiao"],
+        "ativo": r["ativo"],
     }
 
 
@@ -275,7 +277,7 @@ def criar_fornecedor(data) -> dict:
     rows = executar_query(
         "administrativo:inserir_fornecedor",
         returning=True,
-        params=(data.nome_fornecedor, data.cnpj, data.telefone, data.id_localizacao, data.endereco_completo),
+        params=(data.nome_fornecedor, data.cnpj, data.telefone, data.id_localizacao, data.endereco_completo, data.ativo),
     )
     return {"id_fornecedor": rows[0]["id_fornecedor"]}
 
@@ -284,7 +286,7 @@ def atualizar_fornecedor(id: int, data) -> dict:
     rows = executar_query(
         "administrativo:atualizar_fornecedor",
         returning=True,
-        params=(data.nome_fornecedor, data.cnpj, data.telefone, data.id_localizacao, data.endereco_completo, id),
+        params=(data.nome_fornecedor, data.cnpj, data.telefone, data.id_localizacao, data.endereco_completo, data.ativo, id),
     )
     if not rows:
         raise HTTPException(404, "Fornecedor não encontrado")
@@ -300,7 +302,7 @@ def deletar_fornecedor(id: int) -> dict:
     except HTTPException:
         raise
     except errors.ForeignKeyViolation:
-        raise HTTPException(409, "Não é possível excluir: fornecedor possui registros vinculados")
+        raise HTTPException(409, "Não é possível excluir: o fornecedor tem produtos ou compras registrados. Para tirá-lo de uso sem perder o histórico, edite o fornecedor e mude o status para Inativo.")
 
 
 # ─────────────────────────────────────────────

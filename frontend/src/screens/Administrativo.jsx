@@ -73,6 +73,7 @@ export default function Administrativo() {
         if (body.id_fornecedor) body.id_fornecedor = parseInt(body.id_fornecedor) || null;
       } else if (route === "fornecedores") {
         if (body.id_localizacao) body.id_localizacao = parseInt(body.id_localizacao) || null;
+        body.ativo = body.ativo !== "false" && body.ativo !== false;
       } else if (route === "transportadoras") {
         body = {
           nome_transportadora: (body.nome_transportadora ?? "").trim(),
@@ -84,7 +85,7 @@ export default function Administrativo() {
           ativo: body.ativo !== "false" && body.ativo !== false,
         };
       } else if (route === "formas") {
-        body = { forma_pagamento: (body.forma_pagamento ?? "").trim() };
+        body = { forma_pagamento: (body.forma_pagamento ?? "").trim(), ativo: body.ativo !== "false" && body.ativo !== false };
       } else if (route === "canais") {
         body.ativo = body.ativo !== "false" && body.ativo !== false;
         if (!body.tipo_canal) body.tipo_canal = "Online";
@@ -225,7 +226,7 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
     const q = busca.toLowerCase();
     return rawRows.filter((r) => {
       if (q && !JSON.stringify(r).toLowerCase().includes(q)) return false;
-      if ((entity === "canais" || entity === "transportadoras") && filters.ativo) {
+      if ((entity === "canais" || entity === "transportadoras" || entity === "formas") && filters.ativo) {
         if (filters.ativo === "ativos" && !r.ativo) return false;
         if (filters.ativo === "inativos" && r.ativo) return false;
       }
@@ -263,7 +264,11 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
         </div>
       )},
       { key: "custo_unitario", label: "Custo", num: true, width: 120, render: (r) => fmt.brl(r.custo_unitario ?? 0) },
-      { key: "estoque_min", label: "Estoque mín.", num: true, width: 110, render: (r) => <span className="mono">{r.estoque_min ?? 0}</span> },
+      { key: "saldo_atual", label: "Estoque", num: true, width: 110, render: (r) => (
+        <span className="mono" style={{ color: r.saldo_atual != null && r.saldo_atual <= (r.estoque_min ?? 0) ? "var(--neg)" : "var(--fg)" }}>
+          {r.saldo_atual ?? "—"} un.
+        </span>
+      )},
       { key: "ativo", label: "Status", width: 100, render: (r) => (
         <span className={"chip " + (r.ativo ? "pos" : "neg")}>{r.ativo ? "Ativo" : "Inativo"}</span>
       )},
@@ -276,6 +281,9 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
         </div>
       )},
       { key: "telefone", label: "Telefone", render: (r) => <span className="mono" style={{ color: "var(--fg-3)", fontSize: 12 }}>{r.telefone ?? "—"}</span> },
+      { key: "ativo", label: "Status", width: 100, render: (r) => (
+        <span className={"chip " + (r.ativo !== false ? "pos" : "neg")}>{r.ativo !== false ? "Ativo" : "Inativo"}</span>
+      )},
     ];
     if (entity === "transportadoras") return [
       { key: "nome", label: "Transportadora", render: (r) => (
@@ -299,6 +307,9 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
           </span>
           <span style={{ color: "var(--fg)" }}>{r.forma_pagamento}</span>
         </div>
+      )},
+      { key: "ativo", label: "Status", width: 100, render: (r) => (
+        <span className={"chip " + (r.ativo !== false ? "pos" : "neg")}>{r.ativo !== false ? "Ativa" : "Inativa"}</span>
       )},
     ];
     return [
@@ -331,7 +342,7 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
               <option value="NI">Sem estado informado</option>
             </select>
           </Field>
-          {entity === "clientes" && (
+          {(entity === "clientes" || entity === "fornecedores") && (
             <Field label="Status">
               <select value={filters.ativo ?? ""} onChange={(e) => setFilters((prev) => ({ ...prev, ativo: e.target.value }))}>
                 <option value="">Todos</option>
@@ -344,8 +355,7 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
       );
     }
 
-    if (entity === "formas") return null;
-    if (entity === "produtos" || entity === "canais" || entity === "transportadoras") {
+    if (entity === "produtos" || entity === "canais" || entity === "transportadoras" || entity === "formas") {
       return (
         <Field label="Status">
           <select value={filters.ativo ?? ""} onChange={(e) => setFilters((prev) => ({ ...prev, ativo: e.target.value }))}>
@@ -409,7 +419,10 @@ function AdminForm({ entity, data = {}, onChange }) {
     value: item.id,
     label: `${item.categoria}${item.subcategoria ? ` · ${item.subcategoria}` : ""}`,
   }));
-  const fornecedorOptions = (fornecedores.data?.data ?? fornecedores.data?.items ?? fornecedores.data ?? []).map((item) => ({
+  // Fornecedor inativo não aparece para novos produtos, mas continua se já for o do produto.
+  const fornecedorOptions = (fornecedores.data?.data ?? fornecedores.data?.items ?? fornecedores.data ?? [])
+    .filter((item) => item.ativo !== false || String(item.id) === String(data.id_fornecedor ?? ""))
+    .map((item) => ({
     value: item.id,
     label: item.nome_fornecedor ?? item.nome ?? `Fornecedor ${item.id}`,
   }));
@@ -497,6 +510,12 @@ function AdminForm({ entity, data = {}, onChange }) {
         />
       </Field>
       <Field label="Endereço completo"><textarea rows={2} value={data.endereco_completo ?? ""} onChange={set("endereco_completo")} /></Field>
+      <Field label="Status">
+        <select value={String(data.ativo ?? true)} onChange={set("ativo")}>
+          <option value="true">Ativo (aparece na compra)</option>
+          <option value="false">Inativo (mantém o histórico)</option>
+        </select>
+      </Field>
     </>
   );
   if (entity === "transportadoras") return (
@@ -521,9 +540,17 @@ function AdminForm({ entity, data = {}, onChange }) {
     </>
   );
   if (entity === "formas") return (
-    <Field label="Nome da forma de pagamento" hint="Ex.: Crediário, Vale-presente. Não pode repetir uma que já existe.">
-      <input value={data.forma_pagamento ?? ""} onChange={set("forma_pagamento")} placeholder="Ex.: Crediário" />
-    </Field>
+    <>
+      <Field label="Nome da forma de pagamento" hint="Ex.: Crediário, Vale-presente. Não pode repetir uma que já existe.">
+        <input value={data.forma_pagamento ?? ""} onChange={set("forma_pagamento")} placeholder="Ex.: Crediário" />
+      </Field>
+      <Field label="Status">
+        <select value={String(data.ativo ?? true)} onChange={set("ativo")}>
+          <option value="true">Ativa (aparece na venda)</option>
+          <option value="false">Inativa (mantém o histórico)</option>
+        </select>
+      </Field>
+    </>
   );
   return (
     <>

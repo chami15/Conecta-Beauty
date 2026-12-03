@@ -421,7 +421,7 @@ function NovaVenda({ onClose, onCriada }) {
         <Field label="Forma de pagamento">
           <select data-testid="forma" value={venda.fk_forma_pagamento} onChange={set("fk_forma_pagamento")}>
             <option value="">Selecione</option>
-            {(formas.data || []).map((f) => <option key={f.id} value={f.id}>{f.forma_pagamento}</option>)}
+            {(formas.data || []).filter((f) => f.ativo !== false).map((f) => <option key={f.id} value={f.id}>{f.forma_pagamento}</option>)}
           </select>
         </Field>
         <Field label="Data e hora" hint="Em branco = agora. O pedido entra como Pendente.">

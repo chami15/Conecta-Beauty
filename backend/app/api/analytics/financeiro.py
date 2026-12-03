@@ -186,21 +186,21 @@ def deletar_transacao(id: int) -> dict:
 
 def listar_formas_pagamento() -> list:
     rows = executar_query("financeiro:listar_formas_pagamento")
-    return [{"id": r["id_forma_pagamento"], "forma_pagamento": r["forma_pagamento"]} for r in rows]
+    return [{"id": r["id_forma_pagamento"], "forma_pagamento": r["forma_pagamento"], "ativo": r["ativo"]} for r in rows]
 
 
 def buscar_forma_pagamento(id: int) -> dict:
     rows = executar_query("financeiro:buscar_forma_pagamento", params=(id,))
     if not rows:
         raise HTTPException(404, "Forma de pagamento não encontrada")
-    return {"id": rows[0]["id_forma_pagamento"], "forma_pagamento": rows[0]["forma_pagamento"]}
+    return {"id": rows[0]["id_forma_pagamento"], "forma_pagamento": rows[0]["forma_pagamento"], "ativo": rows[0]["ativo"]}
 
 
 def criar_forma_pagamento(data) -> dict:
     rows = executar_query(
         "financeiro:inserir_forma_pagamento",
         returning=True,
-        params=(data.forma_pagamento.strip(),),
+        params=(data.forma_pagamento.strip(), data.ativo),
     )
     return {"id_forma_pagamento": rows[0]["id_forma_pagamento"]}
 
@@ -209,7 +209,7 @@ def atualizar_forma_pagamento(id: int, data) -> dict:
     rows = executar_query(
         "financeiro:atualizar_forma_pagamento",
         returning=True,
-        params=(data.forma_pagamento.strip(), id),
+        params=(data.forma_pagamento.strip(), data.ativo, id),
     )
     if not rows:
         raise HTTPException(404, "Forma de pagamento não encontrada")
@@ -225,7 +225,7 @@ def deletar_forma_pagamento(id: int) -> dict:
     except HTTPException:
         raise
     except errors.ForeignKeyViolation:
-        raise HTTPException(409, "Não é possível excluir: forma de pagamento possui registros vinculados")
+        raise HTTPException(409, "Não é possível excluir: a forma de pagamento já foi usada em vendas ou contas. Para tirá-la de uso sem perder o histórico, edite e mude o status para Inativa.")
 
 
 # ─────────────────────────────────────────────

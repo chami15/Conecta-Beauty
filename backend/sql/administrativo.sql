@@ -172,6 +172,7 @@ SELECT p.id_produto,
        p.estoque_min,
        p.estoque_max,
        p.ativo,
+       COALESCE(sal.saldo_atual, 0) AS saldo_atual,
        cat.categoria,
        cat.subcategoria,
        f.nome_fornecedor,
@@ -180,6 +181,11 @@ SELECT p.id_produto,
 FROM administrativo.dim_produtos p
 LEFT JOIN administrativo.dim_categoria_produto cat ON p.id_categoria = cat.id_categoria
 LEFT JOIN administrativo.dim_fornecedor f ON p.id_fornecedor = f.id_fornecedor
+-- Saldo atual: o da última movimentação de estoque do produto (mesma regra da tela de Vendas).
+LEFT JOIN LATERAL (
+    SELECT m.saldo_atual FROM estoque.fato_movimentacao_estoque m
+    WHERE m.fk_produto = p.id_produto ORDER BY m.id_movimentacao DESC LIMIT 1
+) sal ON TRUE
 WHERE (%(busca)s = '' OR p.nome_produto ILIKE %(like)s OR COALESCE(cat.categoria, '') ILIKE %(like)s
        OR COALESCE(f.nome_fornecedor, '') ILIKE %(like)s)
   AND (%(ativo)s = '' OR (%(ativo)s = 'ativos' AND p.ativo) OR (%(ativo)s = 'inativos' AND NOT p.ativo))
@@ -257,6 +263,7 @@ SELECT f.id_fornecedor,
        l.cidade,
        l.estado,
        l.regiao,
+       f.ativo,
        f.created_at,
        f.update_at
 FROM administrativo.dim_fornecedor f
@@ -264,6 +271,7 @@ LEFT JOIN geral.dim_localizacao l ON f.id_localizacao = l.id_localizacao
 WHERE (%(busca)s = '' OR f.nome_fornecedor ILIKE %(like)s OR COALESCE(f.cnpj, '') ILIKE %(like)s
        OR COALESCE(l.cidade, '') ILIKE %(like)s)
   AND (%(estado)s = '' OR l.estado = %(estado)s OR (%(estado)s = 'NI' AND l.estado IS NULL))
+  AND (%(ativo)s = '' OR (%(ativo)s = 'ativos' AND f.ativo) OR (%(ativo)s = 'inativos' AND NOT f.ativo))
 ORDER BY f.id_fornecedor DESC
 LIMIT %(limite)s OFFSET %(offset)s;
 
@@ -273,7 +281,8 @@ FROM administrativo.dim_fornecedor f
 LEFT JOIN geral.dim_localizacao l ON f.id_localizacao = l.id_localizacao
 WHERE (%(busca)s = '' OR f.nome_fornecedor ILIKE %(like)s OR COALESCE(f.cnpj, '') ILIKE %(like)s
        OR COALESCE(l.cidade, '') ILIKE %(like)s)
-  AND (%(estado)s = '' OR l.estado = %(estado)s OR (%(estado)s = 'NI' AND l.estado IS NULL));
+  AND (%(estado)s = '' OR l.estado = %(estado)s OR (%(estado)s = 'NI' AND l.estado IS NULL))
+  AND (%(ativo)s = '' OR (%(ativo)s = 'ativos' AND f.ativo) OR (%(ativo)s = 'inativos' AND NOT f.ativo));
 
 --QUERY: buscar_fornecedor
 SELECT f.id_fornecedor, 
@@ -284,6 +293,7 @@ SELECT f.id_fornecedor,
        l.cidade, 
        l.estado, 
        l.regiao,
+       f.ativo,
        f.created_at, 
        f.update_at
 FROM administrativo.dim_fornecedor f
@@ -292,8 +302,8 @@ WHERE f.id_fornecedor = %s;
 
 --QUERY: inserir_fornecedor
 INSERT INTO administrativo.dim_fornecedor
-    (nome_fornecedor, cnpj, telefone, id_localizacao, endereco_completo)
-VALUES (%s, %s, %s, %s, %s)
+    (nome_fornecedor, cnpj, telefone, id_localizacao, endereco_completo, ativo)
+VALUES (%s, %s, %s, %s, %s, %s)
 RETURNING id_fornecedor;
 
 --QUERY: atualizar_fornecedor
@@ -303,6 +313,7 @@ SET nome_fornecedor = %s,
     telefone = %s,
     id_localizacao = %s,
     endereco_completo = %s,
+    ativo = %s,
     update_at = NOW()
 WHERE id_fornecedor = %s
 RETURNING id_fornecedor;

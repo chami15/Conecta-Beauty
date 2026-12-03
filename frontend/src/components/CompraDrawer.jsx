@@ -27,7 +27,7 @@ export default function CompraDrawer({ produtoInicial, onClose, onFeito }) {
   const [erro, setErro] = useState(null);
   const [salvando, setSalvando] = useState(false);
   const formas = useApi(() => api.financeiro.formasPagamento.list(), []);
-  const fornecedores = useBuscaRemota((t) => api.admin.fornecedores.list(1, 30, { search: t }).then((r) => r.data));
+  const fornecedores = useBuscaRemota((t) => api.admin.fornecedores.list(1, 30, { search: t, ativo: "ativos" }).then((r) => r.data));
   const produtos = useBuscaRemota((t) => api.vendas.produtos(t).then((l) => l.map((p) => ({ ...p, id: p.id_produto }))));
   // O fornecedor do produto vindo do Estoque pode não estar entre os primeiros da busca: entra na lista.
   const opcoesFornecedor = () => {
@@ -151,7 +151,7 @@ export default function CompraDrawer({ produtoInicial, onClose, onFeito }) {
         <Field label="Pagamento">
           <select value={c.fk_forma_pagamento} onChange={(e) => setC((x) => ({ ...x, fk_forma_pagamento: e.target.value }))}>
             <option value="">A definir</option>
-            {(formas.data || []).map((f) => <option key={f.id} value={f.id}>{f.forma_pagamento}</option>)}
+            {(formas.data || []).filter((f) => f.ativo !== false).map((f) => <option key={f.id} value={f.id}>{f.forma_pagamento}</option>)}
           </select>
         </Field>
       </div>

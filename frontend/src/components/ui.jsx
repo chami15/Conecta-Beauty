@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { I } from "./icons";
 import { MONTH_OPTIONS } from "../utils/time";
 
@@ -146,17 +147,24 @@ export function descreverErro(erro) {
   return { ...base, mensagem: erro.message || "", status, campos: erro.campos || [] };
 }
 
-export const ErrorCard = ({ erro, onRetry, onClose, compact = false }) => {
+/* Aviso de erro: pop-up no canto superior esquerdo que some sozinho (o compact fica no lugar, dentro do formulário). */
+export const ErrorCard = ({ erro, onRetry, onClose, compact = false, ms = 8000 }) => {
+  const [visivel, setVisivel] = useState(true);
   const e = descreverErro(erro);
-  if (!e) return null;
-  return (
-    <div className={"error-card" + (compact ? " compact" : "")} role="alert" data-testid="error-card">
+  const chave = e ? `${e.titulo}|${e.mensagem}|${e.campos.join(",")}` : "";
+  useEffect(() => {
+    setVisivel(true);
+    if (!e || compact) return undefined;
+    const t = setTimeout(() => { setVisivel(false); onClose?.(); }, ms);
+    return () => clearTimeout(t);
+  }, [erro, chave, compact, ms]);
+  if (!e || !visivel) return null;
+  const fechar = () => { setVisivel(false); onClose?.(); };
+  const card = (
+    <div className={"error-card" + (compact ? " compact" : " toast")} role="alert" data-testid="error-card">
       <I.alert size={16} />
       <div className="error-card-body">
-        <div className="error-card-title">
-          {e.titulo}
-          {e.status !== null && <span className="error-card-code">{e.status === 0 ? "sem conexão" : `erro ${e.status}`}</span>}
-        </div>
+        <div className="error-card-title">{e.titulo}</div>
         {e.campos.length > 1 ? (
           <ul className="error-card-list">{e.campos.map((c) => <li key={c}>{c}</li>)}</ul>
         ) : e.mensagem ? (
@@ -165,9 +173,12 @@ export const ErrorCard = ({ erro, onRetry, onClose, compact = false }) => {
         {e.acao && <div className="error-card-acao"><b>O que fazer:</b> {e.acao}</div>}
         {onRetry && <button className="btn" style={{ marginTop: 8, fontSize: 12, padding: "5px 10px" }} onClick={onRetry}><I.refresh size={12} /> Tentar de novo</button>}
       </div>
-      {onClose && <button className="icon-btn" style={{ width: 22, height: 22, flexShrink: 0 }} onClick={onClose} aria-label="Fechar aviso"><I.close size={12} /></button>}
+      {!compact && <button className="icon-btn" style={{ width: 22, height: 22, flexShrink: 0 }} onClick={fechar} aria-label="Fechar aviso"><I.close size={12} /></button>}
+      {!compact && <div className="aviso-op-tempo" style={{ animationDuration: `${ms}ms`, color: "var(--neg)" }} />}
     </div>
   );
+  // No body: dentro da gaveta lateral (que tem transform) o "fixed" ficaria preso nela.
+  return compact ? card : createPortal(card, document.body);
 };
 
 /* Aviso de sucesso: some sozinho depois de alguns segundos (erros ficam até fechar). */
@@ -381,7 +392,7 @@ export const MiniBars = ({ data, width = 200, height = 56, color = "var(--accent
 
 /* ── Gauge ── */
 export const Gauge = ({ value, max = 100, label, size = 180, status }) => {
-  const r = 70, cx = size / 2, cy = size * 0.62;
+  const r = size * 0.39, cx = size / 2, cy = size * 0.62;
   const start = Math.PI, end = 0;
   const pct = Math.max(0, Math.min(1, value / max));
   const angle = start + (end - start) * pct;
@@ -393,9 +404,9 @@ export const Gauge = ({ value, max = 100, label, size = 180, status }) => {
   return (
     <div style={{ width: size, display: "grid" }}>
       <svg width={size} height={svgH} style={{ display: "block", gridArea: "1/1" }}>
-        <path d={`M ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2}`} stroke="var(--bg-2)" strokeWidth="14" fill="none" strokeLinecap="round" />
+        <path d={`M ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2}`} stroke="rgba(255,255,255,0.08)" strokeWidth="14" fill="none" strokeLinecap="round" />
         <path d={`M ${x1} ${y1} A ${r} ${r} 0 0 1 ${xv} ${yv}`} stroke={color} strokeWidth="14" fill="none" strokeLinecap="round" />
-        <circle cx={xv} cy={yv} r="6" fill="var(--bg)" stroke={color} strokeWidth="2.5" />
+        <circle cx={xv} cy={yv} r="5" fill="var(--bg-1)" stroke={color} strokeWidth="2.5" />
       </svg>
       <div style={{ gridArea: "1/1", alignSelf: "end", textAlign: "center", paddingBottom: 6 }}>
         <div className="mono" style={{ fontSize: 32, color: "var(--fg)", letterSpacing: "-0.02em", lineHeight: 1 }}>

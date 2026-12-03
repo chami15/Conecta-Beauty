@@ -165,24 +165,27 @@ DELETE FROM financeiro.fato_transacao_financeira WHERE id_transacao = %s RETURNI
 
 --QUERY: listar_formas_pagamento
 SELECT id_forma_pagamento, 
-       forma_pagamento
+       forma_pagamento,
+       ativo
 FROM financeiro.dim_forma_pagamento
 ORDER BY id_forma_pagamento DESC;
 
 --QUERY: buscar_forma_pagamento
 SELECT id_forma_pagamento, 
-       forma_pagamento
+       forma_pagamento,
+       ativo
 FROM financeiro.dim_forma_pagamento
 WHERE id_forma_pagamento = %s;
 
 --QUERY: inserir_forma_pagamento
-INSERT INTO financeiro.dim_forma_pagamento (forma_pagamento)
-VALUES (%s)
+INSERT INTO financeiro.dim_forma_pagamento (forma_pagamento, ativo)
+VALUES (%s, %s)
 RETURNING id_forma_pagamento;
 
 --QUERY: atualizar_forma_pagamento
 UPDATE financeiro.dim_forma_pagamento
-SET forma_pagamento = %s
+SET forma_pagamento = %s,
+    ativo = %s
 WHERE id_forma_pagamento = %s
 RETURNING id_forma_pagamento;
 
