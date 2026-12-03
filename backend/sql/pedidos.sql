@@ -8,7 +8,8 @@ SELECT c.id_cliente,
        l.estado
 FROM administrativo.dim_clientes c
 LEFT JOIN geral.dim_localizacao l ON l.id_localizacao = c.fk_localizacao
-WHERE (%s = '' OR c.nome ILIKE %s OR c.documento ILIKE %s)
+WHERE c.ativo
+  AND (%s = '' OR c.nome ILIKE %s OR c.documento ILIKE %s)
 ORDER BY c.nome
 LIMIT %s;
 

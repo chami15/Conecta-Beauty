@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS administrativo.dim_clientes(
     fk_localizacao INT REFERENCES geral.dim_localizacao(id_localizacao),
     telefone VARCHAR(20),
     endereco_completo VARCHAR(200),
+    ativo BOOLEAN NOT NULL DEFAULT TRUE, -- inativo: some da tela de vendas, mas o histórico continua
     created_at TIMESTAMP DEFAULT NOW(),
     update_at TIMESTAMP DEFAULT NOW()
 

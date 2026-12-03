@@ -62,6 +62,7 @@ export default function Administrativo() {
 
       if (route === "clientes") {
         if (body.fk_localizacao) body.fk_localizacao = parseInt(body.fk_localizacao) || null;
+        body.ativo = body.ativo !== "false" && body.ativo !== false;
       } else if (route === "produtos") {
         body.custo_unitario = lerNumero(body.custo_unitario, "Custo unitário", 0);
         body.peso_kg = lerNumero(body.peso_kg, "Peso (kg)", null);
@@ -245,6 +246,9 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
       )},
       { key: "localizacao", label: "Localização", render: (r) => <span style={{ color: "var(--fg-2)" }}>{r.cidade ?? ""}{r.estado ? " · " + r.estado : ""}</span> },
       { key: "telefone", label: "Telefone", render: (r) => <span className="mono" style={{ color: "var(--fg-3)", fontSize: 12 }}>{r.telefone ?? "—"}</span> },
+      { key: "ativo", label: "Status", width: 100, render: (r) => (
+        <span className={"chip " + (r.ativo !== false ? "pos" : "neg")}>{r.ativo !== false ? "Ativo" : "Inativo"}</span>
+      )},
     ];
     if (entity === "produtos") return [
       { key: "nome", label: "Produto", render: (r) => (
@@ -319,13 +323,24 @@ function AdminCrud({ entity, page, onPage, reload, selected, toggle, setSelected
 
     if (entity === "clientes" || entity === "fornecedores") {
       return (
-        <Field label="Estado">
-          <select value={filters.estado ?? ""} onChange={(e) => setFilters((prev) => ({ ...prev, estado: e.target.value }))}>
-            <option value="">Todos</option>
-            {(estados.data || []).map((estado) => <option key={estado} value={estado}>{estado}</option>)}
-            <option value="NI">Sem estado informado</option>
-          </select>
-        </Field>
+        <>
+          <Field label="Estado">
+            <select value={filters.estado ?? ""} onChange={(e) => setFilters((prev) => ({ ...prev, estado: e.target.value }))}>
+              <option value="">Todos</option>
+              {(estados.data || []).map((estado) => <option key={estado} value={estado}>{estado}</option>)}
+              <option value="NI">Sem estado informado</option>
+            </select>
+          </Field>
+          {entity === "clientes" && (
+            <Field label="Status">
+              <select value={filters.ativo ?? ""} onChange={(e) => setFilters((prev) => ({ ...prev, ativo: e.target.value }))}>
+                <option value="">Todos</option>
+                <option value="ativos">Ativos</option>
+                <option value="inativos">Inativos</option>
+              </select>
+            </Field>
+          )}
+        </>
       );
     }
 
@@ -423,6 +438,12 @@ function AdminForm({ entity, data = {}, onChange }) {
         />
       </Field>
       <Field label="Endereço completo"><textarea rows={2} value={data.endereco_completo ?? ""} onChange={set("endereco_completo")} placeholder="Rua, número, bairro, cidade, estado" /></Field>
+      <Field label="Status">
+        <select value={String(data.ativo ?? true)} onChange={set("ativo")}>
+          <option value="true">Ativo (aparece na venda)</option>
+          <option value="false">Inativo (mantém o histórico)</option>
+        </select>
+      </Field>
     </>
   );
   if (entity === "produtos") return (

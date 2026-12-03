@@ -101,6 +101,7 @@ SELECT c.id_cliente,
        l.cidade,
        l.estado,
        l.regiao,
+       c.ativo,
        c.created_at,
        c.update_at
 FROM administrativo.dim_clientes c
@@ -108,6 +109,7 @@ LEFT JOIN geral.dim_localizacao l ON c.fk_localizacao = l.id_localizacao
 WHERE (%(busca)s = '' OR c.nome ILIKE %(like)s OR COALESCE(c.documento, '') ILIKE %(like)s
        OR COALESCE(c.telefone, '') ILIKE %(like)s OR COALESCE(l.cidade, '') ILIKE %(like)s)
   AND (%(estado)s = '' OR l.estado = %(estado)s OR (%(estado)s = 'NI' AND l.estado IS NULL))
+  AND (%(ativo)s = '' OR (%(ativo)s = 'ativos' AND c.ativo) OR (%(ativo)s = 'inativos' AND NOT c.ativo))
 ORDER BY c.id_cliente DESC
 LIMIT %(limite)s OFFSET %(offset)s;
 
@@ -117,7 +119,8 @@ FROM administrativo.dim_clientes c
 LEFT JOIN geral.dim_localizacao l ON c.fk_localizacao = l.id_localizacao
 WHERE (%(busca)s = '' OR c.nome ILIKE %(like)s OR COALESCE(c.documento, '') ILIKE %(like)s
        OR COALESCE(c.telefone, '') ILIKE %(like)s OR COALESCE(l.cidade, '') ILIKE %(like)s)
-  AND (%(estado)s = '' OR l.estado = %(estado)s OR (%(estado)s = 'NI' AND l.estado IS NULL));
+  AND (%(estado)s = '' OR l.estado = %(estado)s OR (%(estado)s = 'NI' AND l.estado IS NULL))
+  AND (%(ativo)s = '' OR (%(ativo)s = 'ativos' AND c.ativo) OR (%(ativo)s = 'inativos' AND NOT c.ativo));
 
 --QUERY: buscar_cliente
 SELECT c.id_cliente, 
@@ -129,6 +132,7 @@ SELECT c.id_cliente,
        l.cidade, 
        l.estado, 
        l.regiao,
+       c.ativo,
        c.created_at, 
        c.update_at
 FROM administrativo.dim_clientes c
@@ -137,8 +141,8 @@ WHERE c.id_cliente = %s;
 
 --QUERY: inserir_cliente
 INSERT INTO administrativo.dim_clientes
-    (nome, sexo, documento, fk_localizacao, telefone, endereco_completo)
-VALUES (%s, %s, %s, %s, %s, %s)
+    (nome, sexo, documento, fk_localizacao, telefone, endereco_completo, ativo)
+VALUES (%s, %s, %s, %s, %s, %s, %s)
 RETURNING id_cliente;
 
 --QUERY: atualizar_cliente
@@ -149,6 +153,7 @@ SET nome = %s,
     fk_localizacao = %s,
     telefone = %s,
     endereco_completo = %s,
+    ativo = %s,
     update_at = NOW()
 WHERE id_cliente = %s
 RETURNING id_cliente;

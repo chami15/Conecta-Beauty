@@ -80,6 +80,7 @@ def fmt_cliente(r: dict) -> dict:
         "cidade": r["cidade"],
         "estado": r["estado"],
         "regiao": r["regiao"],
+        "ativo": r["ativo"],
     }
 
 
@@ -116,7 +117,7 @@ def criar_cliente(data) -> dict:
     rows = executar_query(
         "administrativo:inserir_cliente",
         returning=True,
-        params=(data.nome, data.sexo, data.documento, data.fk_localizacao, data.telefone, data.endereco_completo),
+        params=(data.nome, data.sexo, data.documento, data.fk_localizacao, data.telefone, data.endereco_completo, data.ativo),
     )
     return {"id_cliente": rows[0]["id_cliente"]}
 
@@ -125,7 +126,7 @@ def atualizar_cliente(id: int, data) -> dict:
     rows = executar_query(
         "administrativo:atualizar_cliente",
         returning=True,
-        params=(data.nome, data.sexo, data.documento, data.fk_localizacao, data.telefone, data.endereco_completo, id),
+        params=(data.nome, data.sexo, data.documento, data.fk_localizacao, data.telefone, data.endereco_completo, data.ativo, id),
     )
     if not rows:
         raise HTTPException(404, "Cliente não encontrado")
@@ -141,7 +142,7 @@ def deletar_cliente(id: int) -> dict:
     except HTTPException:
         raise
     except errors.ForeignKeyViolation:
-        raise HTTPException(409, "Não é possível excluir: cliente possui registros vinculados")
+        raise HTTPException(409, "Não é possível excluir: o cliente tem vendas registradas. Para tirá-lo das vendas sem perder o histórico, edite o cliente e mude o status para Inativo.")
 
 
 # ─────────────────────────────────────────────
@@ -230,7 +231,7 @@ def deletar_produto(id: int) -> dict:
     except HTTPException:
         raise
     except errors.ForeignKeyViolation:
-        raise HTTPException(409, "Não é possível excluir: produto possui registros vinculados")
+        raise HTTPException(409, "Não é possível excluir: o produto tem vendas ou movimentações registradas. Para tirá-lo de uso sem perder o histórico, edite o produto e mude o status para Inativo.")
 
 
 # ─────────────────────────────────────────────

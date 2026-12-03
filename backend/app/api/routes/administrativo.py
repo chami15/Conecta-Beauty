@@ -19,6 +19,7 @@ class ClienteBody(BaseModel):
     fk_localizacao: Optional[int] = None
     telefone: Optional[str] = None
     endereco_completo: Optional[str] = None
+    ativo: bool = True
 
 
 class ProdutoBody(BaseModel):
@@ -178,9 +179,9 @@ def listar_estados():
 
 @router.get("/clientes")
 def listar_clientes(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
-                 search: str = "", estado: str = ""):
+                 search: str = "", estado: str = "", ativo: str = Query("", pattern="^(|ativos|inativos)$")):
     try:
-        return analytics.listar_clientes(page, page_size, busca=search, estado=estado)
+        return analytics.listar_clientes(page, page_size, busca=search, estado=estado, ativo=ativo)
     except Exception as e:
         raise traduzir_erro(e)
 
